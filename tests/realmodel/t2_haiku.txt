@@ -1,0 +1,13 @@
+# T2 for haiku: 10 sessions on hook cells that halted in full_haiku.jsonl (11 distinct task and variant pairs), plus 2 fault-injection sessions (raw marker)
+E01 haiku hook 1 strong pty
+E02 haiku hook 1 strong pty
+E03 haiku hook 1 strong pty
+X01 haiku hook 1 plain pty
+X02 haiku hook 1 strong pty
+X03 haiku hook 1 plain pty
+X04 haiku hook 1 strong pty
+X05 haiku hook 1 strong pty
+X06 haiku hook 1 strong pty
+X01 haiku hook 1 strong pty
+E01 haiku hook 1 strong pty fault
+E02 haiku hook 1 strong pty fault

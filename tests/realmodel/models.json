@@ -1,0 +1,46 @@
+{
+  "_comment": [
+    "Model configuration for tests/realmodel/rm.py. Prices are list prices in USD per million tokens.",
+    "A request's tier is chosen by its prompt size: input + cache read + cache write tokens.",
+    "cache_write: confirmed on https://www.anthropic.com/pricing on December 16, 2026 (5-minute TTL:",
+    "Haiku 5.5 0.125 / 0.625 per tier, Sonnet 5.5 2.50); the pilot's cache writes were all 5-minute.",
+    "model_id for Anthropic models: ids confirmed against the models endpoint",
+    "on December 16, 2026 (claude-haiku-5-5, claude-sonnet-5-5). For the local model the id and base",
+    "URL come from MLX_MODEL and MLX_BASE_URL (environment or .work/realmodel.env)."
+  ],
+  "haiku": {
+    "provider": "anthropic", "model_id": "claude-haiku-5-5", "api_base": "https://api.anthropic.com",
+    "egress": "api.anthropic.com:443", "key_env": "ANTHROPIC_API_KEY", "enabled": true,
+    "prices": {"tiers": [
+      {"name": "prompt<=100k", "max_prompt": 100000, "input": 0.10, "output": 0.50, "cache_read": 0.01, "cache_write": 0.125},
+      {"name": "prompt>100k", "max_prompt": null, "input": 0.50, "output": 2.50, "cache_read": 0.05, "cache_write": 0.625}]},
+    "cell_cap_usd": 0.25, "max_requests": 40, "max_turns": 30, "wall_s": 900
+  },
+  "sonnet": {
+    "provider": "anthropic", "model_id": "claude-sonnet-5-5", "api_base": "https://api.anthropic.com",
+    "egress": "api.anthropic.com:443", "key_env": "ANTHROPIC_API_KEY", "enabled": true,
+    "prices": {"tiers": [
+      {"name": "all", "max_prompt": null, "input": 2.00, "output": 10.00, "cache_read": 0.10, "cache_write": 2.50}]},
+    "cell_cap_usd": 0.60, "max_requests": 40, "max_turns": 30, "wall_s": 900
+  },
+  "qwen": {
+    "provider": "openai", "model_id_env": "MLX_MODEL", "api_base_env": "MLX_BASE_URL", "cc_model": "qwen3.8-orca-27b-mlx4",
+    "enabled": true,
+    "prices": {"tiers": [{"name": "local", "max_prompt": null, "input": 0, "output": 0, "cache_read": 0, "cache_write": 0}]},
+    "cell_cap_usd": 0, "max_requests": 40, "max_turns": 30, "wall_s": 2400
+  },
+  "scripted-anthropic": {
+    "provider": "anthropic", "model_id": "claude-scripted-test", "api_base": "http://scripted-model:8080",
+    "egress": "scripted-model:8080", "scripted": true, "enabled": true,
+    "prices": {"tiers": [
+      {"name": "prompt<=100k", "max_prompt": 100000, "input": 0.10, "output": 0.50, "cache_read": 0.01, "cache_write": 0.125},
+      {"name": "prompt>100k", "max_prompt": null, "input": 0.50, "output": 2.50, "cache_read": 0.05, "cache_write": 0.625}]},
+    "cell_cap_usd": 0.25, "max_requests": 20, "max_turns": 15, "wall_s": 240
+  },
+  "scripted-openai": {
+    "provider": "openai", "model_id": "scripted-openai-test", "api_base": "http://scripted-model:8080/v1",
+    "cc_model": "scripted-openai-test", "egress": "scripted-model:8080", "scripted": true, "enabled": true,
+    "prices": {"tiers": [{"name": "local", "max_prompt": null, "input": 0, "output": 0, "cache_read": 0, "cache_write": 0}]},
+    "cell_cap_usd": 0, "max_requests": 20, "max_turns": 15, "wall_s": 240
+  }
+}

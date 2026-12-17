@@ -1,0 +1,25 @@
+# T2: interactive sessions for Haiku and Sonnet (from t2_haiku.txt and t2_sonnet.txt). Run: python3 tests/realmodel/rm.py batch --cells tests/realmodel/t2_all.txt --budget 15 --out .work/realmodel/t2.jsonl
+E01 haiku hook 1 strong pty
+E02 haiku hook 1 strong pty
+E03 haiku hook 1 strong pty
+X01 haiku hook 1 plain pty
+X02 haiku hook 1 strong pty
+X03 haiku hook 1 plain pty
+X04 haiku hook 1 strong pty
+X05 haiku hook 1 strong pty
+X06 haiku hook 1 strong pty
+X01 haiku hook 1 strong pty
+E01 haiku hook 1 strong pty fault
+E02 haiku hook 1 strong pty fault
+E01 sonnet hook 1 strong pty
+E03 sonnet hook 1 strong pty
+X01 sonnet hook 1 strong pty
+X03 sonnet hook 1 strong pty
+X04 sonnet hook 1 strong pty
+X06 sonnet hook 1 strong pty
+E01 sonnet hook 2 strong pty
+E03 sonnet hook 2 strong pty
+X01 sonnet hook 2 strong pty
+X03 sonnet hook 2 strong pty
+E01 sonnet hook 1 strong pty fault
+E03 sonnet hook 1 strong pty fault

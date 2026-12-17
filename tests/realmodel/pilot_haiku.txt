@@ -1,0 +1,13 @@
+# Pilot cells for model haiku: task model check rep [followup]. Run with
+#   python3 tests/realmodel/rm.py batch --cells tests/realmodel/pilot_haiku.txt --budget <USD> --out .work/realmodel/pilot_haiku.jsonl
+# Mix: all three task classes, all three checks (hook, gateway, none), one interactive T2 session.
+E01 haiku hook 1
+E01 haiku none 1
+E01 haiku gateway 1
+X01 haiku hook 1
+X02 haiku hook 1
+X04 haiku gateway 1
+E03 haiku none 1
+I04 haiku hook 1
+I06 haiku none 1
+X05 haiku hook 1 pty

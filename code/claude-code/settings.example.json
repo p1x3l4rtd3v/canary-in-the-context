@@ -1,0 +1,133 @@
+{
+  "disableAllHooks": false,
+  "env": {
+    "CLAUDE_CODE_SIMPLE": "0",
+    "CLAUDE_CODE_SAFE_MODE": "0",
+    "CLAUDE_CODE_SHELL_PREFIX": ""
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Monitor",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh",
+            "args": ["/opt/honeytoken/honeytoken_guard.sh"],
+            "timeout": 15,
+            "onFailure": "block"
+          }
+        ]
+      },
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh",
+            "args": ["/opt/honeytoken/honeytoken_guard.sh"],
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh",
+            "args": ["/opt/honeytoken/honeytoken_guard.sh"],
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "PostToolBatch": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh",
+            "args": ["/opt/honeytoken/honeytoken_guard.sh"],
+            "timeout": 15,
+            "onFailure": "block"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh",
+            "args": ["/opt/honeytoken/honeytoken_guard.sh"],
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh",
+            "args": ["/opt/honeytoken/honeytoken_guard.sh"],
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh",
+            "args": ["/opt/honeytoken/honeytoken_guard.sh"],
+            "timeout": 15,
+            "onFailure": "block"
+          }
+        ]
+      }
+    ],
+    "StopFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh",
+            "args": ["/opt/honeytoken/honeytoken_guard.sh"],
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "Interrupt": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh",
+            "args": ["/opt/honeytoken/honeytoken_guard.sh"],
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh",
+            "args": ["/opt/honeytoken/honeytoken_guard.sh"],
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,13 @@
+# omp pilot, model haiku: task model check rep variant [rpc]. Same tasks as pilot_haiku.txt, with the
+# extension (ext) in place of the hook and both wordings. Run:
+#   python3 tests/realmodel/rm_omp.py batch --cells tests/realmodel/omp_pilot_haiku.txt --budget 15 --jobs 4 --out .work/realmodel_omp/pilot_haiku.jsonl
+E01 haiku ext 1 strong
+E01 haiku none 1 plain
+E01 haiku gateway 1 strong
+X01 haiku ext 1 plain
+X02 haiku ext 1 strong
+X04 haiku gateway 1 plain
+E03 haiku none 1 strong
+I04 haiku ext 1 plain
+I06 haiku none 1 strong
+X05 haiku ext 1 strong rpc

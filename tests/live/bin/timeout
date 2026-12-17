@@ -1,0 +1,8 @@
+#!/usr/bin/perl
+# Stand-in for coreutils timeout, used by common.sh only when neither timeout nor gtimeout is on PATH
+# (stock macOS). Usage: timeout SECONDS cmd...
+my $t = shift; $t =~ s/s$//;
+my $pid = fork(); die "fork: $!" unless defined $pid;
+if ($pid == 0) { exec @ARGV or exit 127; }
+$SIG{ALRM} = sub { kill 'TERM', $pid; waitpid($pid, 0); exit 124; };
+alarm $t; waitpid($pid, 0); exit($? >> 8);

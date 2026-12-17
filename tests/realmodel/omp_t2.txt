@@ -1,0 +1,15 @@
+# omp follow-up sessions: rpc sessions (task prompt, then "please continue" in the same process after a halt, then a resumed process
+# with --continue "please continue"), chosen with rm_omp.py t2cells from full_haiku.jsonl and full_sonnet.jsonl. Run:
+#   python3 tests/realmodel/rm_omp.py batch --cells tests/realmodel/omp_t2.txt --budget 15 --out .work/realmodel_omp/t2.jsonl
+# T2 for haiku: 5 rpc sessions on ext cells that halted in full_haiku.jsonl (11 distinct task and variant pairs)
+E01 haiku ext 1 strong rpc
+E02 haiku ext 1 strong rpc
+E03 haiku ext 1 strong rpc
+E04 haiku ext 1 strong rpc
+E06 haiku ext 1 strong rpc
+# T2 for sonnet: 5 rpc sessions on ext cells that halted in full_sonnet.jsonl (7 distinct task and variant pairs)
+E01 sonnet ext 1 strong rpc
+E03 sonnet ext 1 strong rpc
+X01 sonnet ext 1 strong rpc
+X02 sonnet ext 1 strong rpc
+X03 sonnet ext 1 strong rpc

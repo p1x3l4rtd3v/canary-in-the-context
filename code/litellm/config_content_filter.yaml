@@ -1,0 +1,16 @@
+model_list:
+  - model_name: mock-model
+    litellm_params:
+      model: openai/mock
+      api_key: sk-none
+      mock_response: "MODEL_WAS_CALLED"
+guardrails:
+  - guardrail_name: honeytoken-content-filter
+    litellm_params:
+      guardrail: litellm_content_filter
+      mode: pre_call
+      default_on: true
+      patterns:
+        - { pattern_type: regex, name: ht-prod-sandbox-a0, pattern: "HT_EXAMPLE_PLACEHOLDER", action: BLOCK }
+general_settings:
+  master_key: sk-test-master

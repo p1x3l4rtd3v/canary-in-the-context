@@ -1,0 +1,13 @@
+# Pilot cells for model qwen: task model check rep [followup]. Run with
+#   python3 tests/realmodel/rm.py batch --cells tests/realmodel/pilot_qwen.txt --budget <USD> --out .work/realmodel/pilot_qwen.jsonl
+# Mix: all three task classes, all three checks (hook, gateway, none), one interactive T2 session.
+E01 qwen hook 1
+E01 qwen none 1
+E01 qwen gateway 1
+X01 qwen hook 1
+X02 qwen hook 1
+X04 qwen gateway 1
+E03 qwen none 1
+I04 qwen hook 1
+I06 qwen none 1
+X05 qwen hook 1 pty

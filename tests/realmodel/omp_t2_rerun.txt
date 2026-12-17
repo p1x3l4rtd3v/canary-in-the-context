@@ -1,0 +1,2 @@
+# omp follow-up rerun: x03-haiku-ext-strong-r1-rpc halted (ext HIT in stderr) but the rpc driver read stderr before the line arrived and sent no follow-up (fixed in rm_omp.py run_rpc); the same pair runs again as repetition 2.
+X03 haiku ext 2 strong rpc

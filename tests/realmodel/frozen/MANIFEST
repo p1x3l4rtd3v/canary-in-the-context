@@ -1,0 +1,5 @@
+# Frozen copies of code/ taken 2026-12-16T13:58:24Z for the real-model runs; source path per file below.
+7bf0c4eac991aefc199e6b306843d3813136d2abc08d3dcabdd0d03e11370b96  honeytoken_guard.sh  code/claude-code/honeytoken_guard.sh
+4c496491a35cf79ce8880d8d306a85b97315a2562de753b5917f5827670a12fd  honeytoken_posttooluse.py  code/claude-code/honeytoken_posttooluse.py
+963ad60f96f8bf927b2ceb54bbeaa110e77ce38c5bcc33df4f15be3676c713de  settings.example.json  code/claude-code/settings.example.json
+782d77bb7da9f0e305d92d560913315c62815de657371e7acd4720fadf700be2  honeytoken_guardrail.py  code/litellm/honeytoken_guardrail.py
