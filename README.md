@@ -44,7 +44,8 @@ The Claude Code CLI and omp are installed separately; a live test whose tool is 
 SKIP. The live tests start the real harness processes against a scripted model server from a
 working directory under `/tmp`, so no API key is needed. `tests/run_all.sh` exits 1 if any case
 prints FAIL. `code/claude-code/test_linux.sh [unit|live|all]` runs the launcher tests in Linux
-containers and needs Docker.
+containers and needs Docker, as does `tests/live/guide_walkthrough.sh`, which runs the commands of the
+guide's walkthrough in a container.
 
 `tests/realmodel/` holds the real-model evaluation. It needs Docker and a model API key (or, for a
 local model, `MLX_BASE_URL` and `MLX_MODEL`), costs money and is not part of `tests/run_all.sh`.
@@ -59,7 +60,9 @@ python3 tests/realmodel/rm.py summary .work/realmodel/run2_haiku.jsonl
 
 ## Deploying the check
 
-The guide has the full steps. In outline, first generate tokens (see
+The guide has the full steps, and its section "Walkthrough: from an empty host to a rotated token" goes
+through one complete Linux installation, from the users and file permissions to planting, checking and
+rotating the tokens. In outline, first generate tokens (see
 [Generating, planting and rotating tokens](#generating-planting-and-rotating-tokens)), then install
 the check for your harness:
 

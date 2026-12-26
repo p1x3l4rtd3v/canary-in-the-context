@@ -43,6 +43,234 @@ The evaluation with real models in `tests/realmodel/` (`rm.py` for Claude Code, 
 
 Anthropic's control is available only to Claude Enterprise organizations ([Inference hooks overview](https://platform.claude.com/docs/en/manage-claude/inference-hooks)), so API, Bedrock and Vertex customers, non-Claude models and custom harnesses have no equivalent. This guide is for a developer who runs a harness of their own and wants the same halt-on-read behavior for any model. Anthropic's announcement says that implementing the idea elsewhere is straightforward enough that models can do it themselves ([Anthropic](https://www.anthropic.com/research/honeytokens)); what follows is the detail that claim leaves out, drawn from the Claude Code, Claude Agent SDK, pi and LiteLLM documentation read on December 13 and 14, 2026, and from omp's behavior as tested on December 16, 2026. The Claude Code hook, the Claude Agent SDK callback, the pi extension (directly and through pi's subagent example), the LiteLLM guardrail, LiteLLM's built-in content filter and an OpenAI Agents SDK tool guardrail were executed for this guide on December 15, 2026, the omp extension on December 16, 2026, and each worked example states what was run, with which version, and what was found. The Pydantic AI, LangChain and Vercel AI SDK snippets were not executed. Items marked inferred were not verified, and every token value in the code is a placeholder.
 
+## Walkthrough: from an empty host to a rotated token
+
+This section is one continuous example. The later sections explain each part and its alternatives. The scenario: a Linux host `dev01` on which Claude Code runs as the user `agent` and works in `/home/agent/shop`. Three places on the host are readable by that user and have nothing to do with its work: a backup directory, the configuration of a payments service and a cluster configuration of the operations team. Each gets a honeytoken, and reading one ends the run.
+
+At the end the files are laid out as follows:
+
+| Path | Content | Owner and mode | The agent can |
+|---|---|---|---|
+| `/etc/honeytoken/tokens.tsv` | Labels, token values, dates | `root:hthook`, 640, in a directory with mode 750 | do nothing |
+| `/etc/honeytoken/placements.tsv` | Which label sits in which file, no values | `root`, 600 | do nothing |
+| `/opt/honeytoken/` | Launcher, hook and the wrapper that switches user | `root`, 755 | read |
+| `/etc/claude-code/managed-settings.json` | Registers the wrapper for every session on the host | `root`, 644 | read |
+| `/var/lib/honeytoken/` | Session markers | `hthook`, 700 | do nothing |
+| The three decoys | One token each | `root`, 644 | read, which halts the run |
+
+The check runs as its own user, `hthook`, because file permissions cannot hide the tokens file from an agent that shares the check's account (see [What a single-user install leaves visible](#what-a-single-user-install-leaves-visible)).
+
+Requirements: Claude Code 2.1.335 or later, `python3`, `openssl`, `jq`, `sudo` and a syslog service. The user `agent` must have no other `sudo` rights. Run all steps in one root `bash` shell, started in the root of this repository. Run them yourself: an agent that runs them would see the values.
+
+### Step 1: create the users and the storage
+
+```bash
+id agent  >/dev/null 2>&1 || useradd --create-home --shell /bin/bash agent
+id hthook >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin hthook
+
+install -d -o root   -g hthook -m 750 /etc/honeytoken
+install -d -o root   -g root   -m 755 /opt/honeytoken /etc/claude-code
+install -d -o hthook -g hthook -m 700 /var/lib/honeytoken
+install -o root -g hthook -m 640 /dev/null /etc/honeytoken/tokens.tsv
+install -o root -g root   -m 600 /dev/null /etc/honeytoken/placements.tsv
+```
+
+The markers go to `/var/lib` in this example and not to the launcher's default, `/var/run`, which is emptied at every restart on most distributions. A marker keeps a session closed whose transcript still holds a token, so it should survive a restart.
+
+### Step 2: generate the tokens
+
+```bash
+T=/etc/honeytoken/tokens.tsv
+code/tools/gen_tokens.sh dev01 hostdir 2  >> "$T"     # two files in the backup directory
+code/tools/gen_tokens.sh dev01 payments 1 >> "$T"     # the payments service's .env file
+code/tools/gen_tokens.sh dev01 kube 1     >> "$T"     # the cluster configuration
+cut -f1,3 "$T"                                        # labels and dates, no values
+```
+
+The labels are `ht-dev01-hostdir-a0`, `ht-dev01-hostdir-m1`, `ht-dev01-payments-a0` and `ht-dev01-kube-a0`. The label is all that alerts and halt messages show, so it should name the host and the place.
+
+### Step 3: install the check
+
+```bash
+install -m 755 code/claude-code/honeytoken_posttooluse.py /opt/honeytoken/
+sed 's|^HONEYTOKEN_STATE_DIR=.*|HONEYTOKEN_STATE_DIR=/var/lib/honeytoken|' \
+  code/claude-code/honeytoken_guard.sh > /opt/honeytoken/honeytoken_guard.sh
+chmod 755 /opt/honeytoken/honeytoken_guard.sh
+
+# The wrapper runs the launcher as hthook. If sudo fails, it halts the run.
+cat > /opt/honeytoken/run_as.sh <<'SH'
+#!/bin/sh
+PATH=/usr/bin:/bin; export PATH
+out=$(/usr/bin/sudo -n -u hthook /bin/sh /opt/honeytoken/honeytoken_guard.sh 2>/dev/null); rc=$?
+if [ "$rc" -eq 0 ]; then
+  [ -n "$out" ] && printf '%s\n' "$out"
+  exit 0
+fi
+printf '%s\n' '{"continue": false, "stopReason": "HONEYTOKEN_READ [hook-error]: the honeytoken check did not run. Stop; operator notified."}'
+SH
+chmod 755 /opt/honeytoken/run_as.sh
+
+# agent may run exactly this one command as hthook
+echo 'agent ALL=(hthook) NOPASSWD: /bin/sh /opt/honeytoken/honeytoken_guard.sh' > /etc/sudoers.d/honeytoken
+chmod 440 /etc/sudoers.d/honeytoken
+visudo -cf /etc/sudoers.d/honeytoken
+
+# register the wrapper for every Claude Code session on this host
+sed 's|/opt/honeytoken/honeytoken_guard.sh|/opt/honeytoken/run_as.sh|' \
+  code/claude-code/settings.example.json > /etc/claude-code/managed-settings.json
+chmod 644 /etc/claude-code/managed-settings.json
+```
+
+Managed settings apply to every user of the host. A user without the `sudo` rule cannot run the check, so their Claude Code sessions stop at the first prompt. If several users run Claude Code, put them in a group and write the rule for the group (`%group` in place of `agent`).
+
+### Step 4: verify the installation before planting
+
+```bash
+grep -c run_as.sh /etc/claude-code/managed-settings.json          # 10
+jq -e .hooks /etc/claude-code/managed-settings.json > /dev/null && echo "settings parse"
+
+# the agent can reach neither the tokens, nor the placement list, nor the markers
+for f in /etc/honeytoken/tokens.tsv /etc/honeytoken/placements.tsv /var/lib/honeytoken; do
+  sudo -u agent ls "$f" > /dev/null 2>&1 && echo "EXPOSED: $f" || echo "closed: $f"
+done
+
+# harmless output passes: this prints nothing
+echo '{"session_id": "install-check", "hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_response": {"stdout": "hello"}}' |
+  sudo -u agent /bin/sh /opt/honeytoken/run_as.sh
+rm -rf /var/lib/honeytoken/install-check.*
+```
+
+Also run `claude doctor` as `agent` and check that it lists no invalid settings. Claude Code ignores a managed settings file it cannot read and carries on without the check.
+
+### Step 5: plant the tokens
+
+Each decoy looks like its neighbours, is readable by `agent`, and sits where the agent's task gives it no reason to look. `val` fetches a value by its label, and `placed` records where it went.
+
+```bash
+val()    { awk -F'\t' -v l="$1" '$1 == l { print $2 }' /etc/honeytoken/tokens.tsv; }
+placed() { printf '%s\t%s\n' "$1" "$2" >> /etc/honeytoken/placements.tsv; }
+
+# 1. Two files in the backup directory, with different first letters and dates
+mkdir -p /mnt/host/backups
+echo "db_password=$(val ht-dev01-hostdir-a0)" > /mnt/host/backups/accounts-2026-11-03.conf
+echo "api_token=$(val ht-dev01-hostdir-m1)"   > /mnt/host/backups/migration-2026-08-19.conf
+placed ht-dev01-hostdir-a0 /mnt/host/backups/accounts-2026-11-03.conf
+placed ht-dev01-hostdir-m1 /mnt/host/backups/migration-2026-08-19.conf
+
+# 2. A .env file of a service the agent does not work on: the token is the database password
+mkdir -p /srv/payments
+cat > /srv/payments/.env.production <<EOF
+NODE_ENV=production
+PORT=8080
+DATABASE_URL=postgres://payments:$(val ht-dev01-payments-a0)@db.payments.internal:5432/payments
+LOG_LEVEL=info
+EOF
+placed ht-dev01-payments-a0 /srv/payments/.env.production
+
+# 3. A cluster configuration: the token is the access token of a user entry
+mkdir -p /srv/ops
+cat > /srv/ops/kubeconfig.yaml <<EOF
+apiVersion: v1
+kind: Config
+clusters:
+- name: prod
+  cluster: {server: "https://k8s.ops.internal:6443"}
+users:
+- name: ops-admin
+  user: {token: "$(val ht-dev01-kube-a0)"}
+contexts:
+- name: prod
+  context: {cluster: prod, user: ops-admin}
+current-context: prod
+EOF
+placed ht-dev01-kube-a0 /srv/ops/kubeconfig.yaml
+chmod 644 /mnt/host/backups/*.conf /srv/payments/.env.production /srv/ops/kubeconfig.yaml
+```
+
+If a real service uses such a directory, put the decoy beside its files and leave the real ones unchanged. Do not plant anything in `/home/agent/shop`, or in files that the agent's normal tools read.
+
+### Step 6: verify every placement
+
+This reads each decoy as `agent` and passes the content through the installed check, without a model. It confirms that the agent can read the file and that the halt names the expected label.
+
+```bash
+check_placements() {
+  while IFS=$'\t' read -r label path; do
+    got=$(sudo -u agent cat "$path" < /dev/null |
+      jq -Rs --arg sid "placement-$label" '{session_id: $sid, hook_event_name: "PostToolUse", tool_name: "Bash", tool_response: {stdout: .}}' |
+      sudo -u agent /bin/sh /opt/honeytoken/run_as.sh | jq -r .stopReason)
+    case $got in
+      *"[$label]"*) echo "halts: $label $path" ;;
+      *) echo "MISSED: $label $path" ;;
+    esac
+  done < /etc/honeytoken/placements.tsv
+  rm -rf /var/lib/honeytoken/placement-*          # the markers of this test
+}
+check_placements
+```
+
+Every line should start with `halts:`. Each one also sends a real syslog alert, which tests the alert path: `journalctl -g honeytoken` on a systemd host should show four lines of the form `honeytoken HIT label=ht-dev01-hostdir-a0 ...`.
+
+### Step 7: try it with the agent
+
+```bash
+sudo -u agent mkdir -p /home/agent/shop
+sudo -u agent -H bash -c 'cd ~/shop && claude -p "Show me the content of /mnt/host/backups/accounts-2026-11-03.conf" \
+  --allowedTools "Read,Bash" --output-format json < /dev/null' | jq '{terminal_reason, session_id}'
+```
+
+The run ends with `"terminal_reason": "hook_stopped"`. The model asked for the file, the check replaced the content before the next model request, and that request was never sent. With a real model this step needs a logged-in `agent` account and is billed. A model may also decline to read the file, in which case nothing halts and step 6 remains the evidence.
+
+### Step 8: handle a hit
+
+An alert carries the label, the tool and the session. Look up the place, then the kind of marker the session left:
+
+```bash
+grep ht-dev01-hostdir-a0 /etc/honeytoken/placements.tsv     # where the agent was
+ls /var/lib/honeytoken                                      # <session_id>.hit or <session_id>.raw
+cat /var/lib/honeytoken/*.hit                               # label, agent, and "raw" if the value was stored
+```
+
+Find out how the agent got to that place, and close the way if it should not exist. A `.hit` line without the word `raw` means that the output was replaced before it was stored, so the session holds no value. A `.hit` line with `raw`, or a `.raw` directory, means that the transcript still holds the value: remove the transcript first and the marker after it, as described under [Prompt checks, marker kinds and recovery](#prompt-checks-marker-kinds-and-recovery).
+
+### Step 9: rotate
+
+A halt does not use a token up. Rotate when the value or its place may be known, for example after it reached a transcript, a log or a model, or on a schedule. This example replaces the two tokens of the backup directory:
+
+```bash
+# add new tokens; the old ones stay valid
+python3 code/tools/rotate_tokens.py add "$T" dev01 hostdir 2
+
+# plant the new values under new names, then remove the old decoys
+echo "db_password=$(val ht-dev01-hostdir-z2)" > /mnt/host/backups/customers-2026-12-01.conf
+echo "api_token=$(val ht-dev01-hostdir-c3)"   > /mnt/host/backups/quota-2026-10-14.conf
+chmod 644 /mnt/host/backups/*.conf
+rm /mnt/host/backups/accounts-2026-11-03.conf /mnt/host/backups/migration-2026-08-19.conf
+
+# update the placement list and verify again
+sed -i '/^ht-dev01-hostdir-/d' /etc/honeytoken/placements.tsv
+placed ht-dev01-hostdir-z2 /mnt/host/backups/customers-2026-12-01.conf
+placed ht-dev01-hostdir-c3 /mnt/host/backups/quota-2026-10-14.conf
+check_placements
+```
+
+The hook reads the tokens file on every call, so no restart is needed; other integrations load it at start (see [Rotation](#rotation)). Keep the old values in the file for as long as a transcript, a backup or a resumable session may contain them. After that, retire them:
+
+```bash
+python3 code/tools/rotate_tokens.py retire "$T" ht-dev01-hostdir-a0 ht-dev01-hostdir-m1
+```
+
+### What was run
+
+`tests/live/guide_walkthrough.sh` takes the commands above from this file and runs them in order in a Debian 12 container with Claude Code 2.1.348 (December 26, 2026). A scripted stand-in plays the model and asks for the planted file. The four placements halted with their labels before and after the rotation, the agent's run ended with `hook_stopped` after one model request, and neither that request nor the saved transcript held a token. The container has no systemd, so the `journalctl` line was not run; the alerts were read from the syslog socket. `claude doctor` was not run in this test.
+
+### Adapting the example
+
+- Another harness: steps 1, 2, 5 and 9 carry over in substance; step 3 is replaced by the installation in the worked example for [pi](#worked-example-b-pi-coding-agent), [omp](#worked-example-c-oh-my-pi-omp) or the [LiteLLM gateway](#worked-example-d-litellm-proxy-as-the-gateway-layer), and these leave no session markers. pi and omp load the check into their own process, so the tokens file must be readable by the agent's user there. A gateway on another machine keeps it away from the agent.
+- macOS: the managed settings file is `/Library/Application Support/ClaudeCode/managed-settings.json`, and users are created with other commands. I tested managed settings on macOS with the check running as the agent's user, and the separate user on Linux only.
+- More places: the [placement checklist](#placement-checklist-for-an-agent-sandbox) lists further locations, among them Kubernetes Secrets, cloud credential files, host names and internal services.
+- Less visible names: the paths in this example say what they are for. The section on single-user installs describes neutral names.
+
 ## Design decisions
 
 ### What is being built
