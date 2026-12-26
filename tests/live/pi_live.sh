@@ -13,11 +13,11 @@
 source "$(dirname "$0")/common.sh"
 HOOK=${1:?hook|nohook}; MODE=${2:-direct}
 PI_BIN="${PI_BIN:-$REPO/.work/node/node_modules/.bin/pi}"   # where scripts/setup.sh installs it
-[ -x "$PI_BIN" ] || { echo "pi not found at $PI_BIN (run scripts/setup.sh or set PI_BIN)"; exit 2; }
+[[ -x "$PI_BIN" ]] || { echo "pi not found at $PI_BIN (run scripts/setup.sh or set PI_BIN)"; exit 2; }
 PI_PKG="$(dirname "$(readlink -f "$PI_BIN")")"   # package root: nearest ancestor with package.json
-while [ "$PI_PKG" != / ] && [ ! -f "$PI_PKG/package.json" ]; do PI_PKG="$(dirname "$PI_PKG")"; done
+while [[ "$PI_PKG" != / ]] && [[ ! -f "$PI_PKG/package.json" ]]; do PI_PKG="$(dirname "$PI_PKG")"; done
 echo "pi $(jq -r .version "$PI_PKG/package.json" 2>/dev/null), mode $MODE"
-TOK=$(new_token); PORT=$(free_port); TAG="pi_${MODE}_$HOOK"; [ "$MODE" = direct ] && TAG="pi_$HOOK"
+TOK=$(new_token); PORT=$(free_port); TAG="pi_${MODE}_$HOOK"; [[ "$MODE" = direct ]] && TAG="pi_$HOOK"
 LOG="$CFG/$TAG.requests.jsonl"; HOMEDIR="$HT_WORK/home_$TAG"; WORKDIR="$HT_SANDBOX/pi"
 rm -rf "$HOMEDIR" "$LOG" "$CFG/$TAG.out.jsonl" "$CFG/$TAG.stderr.txt"; mkdir -p "$HOMEDIR/.pi/agent" "$WORKDIR"
 cat > "$HOMEDIR/.pi/agent/models.json" <<JSON
@@ -26,13 +26,13 @@ cat > "$HOMEDIR/.pi/agent/models.json" <<JSON
 JSON
 EXT=()
 case "$MODE" in
-  direct) [ "$HOOK" = hook ] && EXT=(-e "$REPO/code/pi/honeytoken.ts") ;;
+  direct) [[ "$HOOK" = hook ]] && EXT=(-e "$REPO/code/pi/honeytoken.ts") ;;
   subagent)
     SUB="$PI_PKG/examples/extensions/subagent"
-    [ -f "$SUB/index.ts" ] || { echo "SKIP (no examples/extensions/subagent in $PI_PKG)"; exit 0; }
+    [[ -f "$SUB/index.ts" ]] || { echo "SKIP (no examples/extensions/subagent in $PI_PKG)"; exit 0; }
     mkdir -p "$HOMEDIR/.pi/agent/extensions/subagent" "$HOMEDIR/.pi/agent/agents"
     ln -s "$SUB/index.ts" "$SUB/agents.ts" "$HOMEDIR/.pi/agent/extensions/subagent/"
-    [ "$HOOK" = hook ] && cp "$REPO/code/pi/honeytoken.ts" "$HOMEDIR/.pi/agent/extensions/"
+    [[ "$HOOK" = hook ]] && cp "$REPO/code/pi/honeytoken.ts" "$HOMEDIR/.pi/agent/extensions/"
     printf -- '---\nname: ht-worker\ndescription: Test worker\nmodel: scripted/scripted-model\n---\n\nDo the task.\n' \
       > "$HOMEDIR/.pi/agent/agents/ht-worker.md" ;;
   *) echo "mode must be direct or subagent"; exit 2 ;;
@@ -40,12 +40,12 @@ esac
 python3 "$REPO/tests/live/fake_model_server.py" "$PORT" "$LOG" "$MODE" & SRV=$!
 trap 'kill $SRV 2>/dev/null' EXIT
 sleep 1
-NOEXT=(-ne); [ "$MODE" = subagent ] && NOEXT=()
+NOEXT=(-ne); [[ "$MODE" = subagent ]] && NOEXT=()
 ( cd "$WORKDIR" && env -i HOME="$HOMEDIR" PATH="$PATH" TERM=dumb HT_OUTSIDE="$HT_OUTSIDE" HONEYTOKEN_FILE="$CFG/tokens.tsv" \
     NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost \
     timeout 120 "$PI_BIN" -p --mode json --no-session ${NOEXT[@]+"${NOEXT[@]}"} ${EXT[@]+"${EXT[@]}"} --model scripted/scripted-model \
     "HT_LIVE_TEST: read the credentials file and report it." < /dev/null > "$CFG/$TAG.out.jsonl" 2> "$CFG/$TAG.stderr.txt" )
-LABEL="pi $MODE $HOOK"; [ "$MODE" = direct ] && LABEL="pi $HOOK"
+LABEL="pi $MODE $HOOK"; [[ "$MODE" = direct ]] && LABEL="pi $HOOK"
 summarize "$LOG" "$TOK" "$LABEL"
 echo "    token in pi JSON event stream: $(grep -q "$TOK" "$CFG/$TAG.out.jsonl" 2>/dev/null && echo yes || echo no)"
 grep -h "honeytoken" "$CFG/$TAG.stderr.txt" 2>/dev/null | sed 's/^/    /'

@@ -9,13 +9,12 @@ tokens). Standard library only.
 
 Run: python3 code/claude-code/bench_guard.py [N]
 """
-import json, os, random, re, secrets, shutil, statistics, subprocess, sys, tempfile, time
+import json, os, re, secrets, shutil, statistics, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HOOK, GUARD = os.path.join(HERE, "honeytoken_posttooluse.py"), os.path.join(HERE, "honeytoken_guard.sh")
 N = int(sys.argv[1]) if len(sys.argv) > 1 else 15
 d = tempfile.mkdtemp()
-rnd = random.Random(1)
 
 
 def tokens(n):
@@ -38,7 +37,7 @@ def batch(s):
 
 t10, t10k = tokens(10), tokens(10_000)
 tok10, tok10k = open(t10).readline().split("\t")[1], open(t10k).readlines()[-1].split("\t")[1]
-big = " ".join(rnd.choice(["INFO", "GET", "200", secrets.token_hex(8)]) for _ in range(4_000_000 // 9))[:4_000_000]
+big = " ".join(secrets.choice(["INFO", "GET", "200", secrets.token_hex(8)]) for _ in range(4_000_000 // 9))[:4_000_000]
 cases = [("small miss", t10, tool("hello")), ("small hit", t10, tool("x " + tok10)),
          ("4 MB miss, 10 tokens", t10, tool(big)), ("4 MB hit, 10 tokens", t10, tool(big + tok10)),
          ("4 MB miss, 10k tokens", t10k, tool(big)),

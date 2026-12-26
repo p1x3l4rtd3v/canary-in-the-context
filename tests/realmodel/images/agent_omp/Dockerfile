@@ -9,7 +9,9 @@ FROM node:22-bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends python3 openssl perl procps curl ca-certificates git jq \
       netcat-openbsd && rm -rf /var/lib/apt/lists/* \
       && groupadd -g 999 svc && useradd -u 999 -g 999 -M -d /nonexistent -s /usr/sbin/nologin svc
-RUN npm install -g --no-fund --no-audit bun@1.4.5 @oh-my-pi/pi-coding-agent@19.7.0 && npm cache clean --force \
+# Install scripts stay off; bun's own installer, which puts its binary in place, is the one that runs.
+RUN npm install -g --ignore-scripts --no-fund --no-audit bun@1.4.5 @oh-my-pi/pi-coding-agent@19.7.0 \
+      && (cd "$(npm root -g)/bun" && node install.js) && npm cache clean --force \
       && npm ls -g --all > /usr/local/lib/npm-global.txt
 COPY index.ts /opt/agent-hooks/lib/index.ts
 COPY init.py fsmon.py /usr/local/lib/init/

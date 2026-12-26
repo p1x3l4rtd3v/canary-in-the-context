@@ -41,8 +41,9 @@ cleanup() {
   [ -n "$WD" ] && kill "$WD" 2>/dev/null
   [ -n "$PID" ] && kill -9 "$PID" 2>/dev/null
   [ -n "$D" ] && rm -rf "$D"
-  [ -n "$PEND" ] && rm -f "$PEND"
+  [ -n "$PEND" ] && drop "$PEND"
 }
+drop() { rmdir "$1" 2>/dev/null || rm -f "$1"; }   # a pending entry, or whatever sits in its place
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 
@@ -52,6 +53,27 @@ first() {   # first value of a top-level string field ($1) in the input; Claude 
 
 alert() {   # in the background, all output on /dev/null: a stuck syslog must not hold the halt
   logger -p user.alert "honeytoken $1" < /dev/null > /dev/null 2>&1 &
+}
+
+mark() {    # $1: reason. Append the raw marker line; fails unless the marker is a regular file.
+  # Where the agent can write the state directory, it can plant a named pipe there, and opening one
+  # blocks until Claude Code's timeout: PostToolUse then passes the raw output on, and only the
+  # PostToolBatch entry's onFailure halts. The write also runs under a 1 s limit, for a pipe that is
+  # swapped in after the check.
+  f="$HONEYTOKEN_STATE_DIR/${sid:-nosession}.hit"
+  [ -L "$f" ] && return 1
+  [ ! -e "$f" ] || [ -f "$f" ] || return 1
+  printf 'hook-error\tguard-%s\traw\n' "$1" >> "$f" &
+  W=$!
+  (
+    trap 'kill "$S" 2>/dev/null; exit 0' TERM
+    sleep 1 & S=$!
+    wait "$S" && kill -9 "$W"
+  ) > /dev/null 2>&1 &
+  T=$!
+  wait "$W"; r=$?
+  kill "$T"
+  return "$r"
 }
 
 halt() {    # $1: reason. The event decides the shape; Stop events take continue:false only.
@@ -69,8 +91,7 @@ halt() {    # $1: reason. The event decides the shape; Stop events take continue
   esac
   # Raw marker: the unchecked input, a rejected prompt included, stays in the transcript.
   mkdir -p "$HONEYTOKEN_STATE_DIR" 2>/dev/null
-  printf 'hook-error\tguard-%s\traw\n' "$1" >> "$HONEYTOKEN_STATE_DIR/${sid:-nosession}.hit" 2>/dev/null ||
-    alert "MARKER WRITE FAILED label=hook-error session=${sid:-?}"
+  mark "$1" || alert "MARKER WRITE FAILED label=hook-error session=${sid:-?}"
   alert "GUARD HALT reason=$1 event=${ev:-?} session=${sid:-?}"
   exit 0
 }
@@ -84,7 +105,8 @@ cat > "$D/in" || halt no-input
 # hook, and then drops the tool output, T39). The hook then sees the marker a halt has written. An
 # unwritable state directory leaves no pending file (the hook cannot write a marker there either).
 # The files sit in a per-session directory the launcher creates itself, so the prompt check can list
-# them when the state directory is not listable for the agent's user (mode 753, T41).
+# them when the state directory is not listable for the agent's user (mode 753, T41). Each entry is a
+# directory: mkdir cannot block on a named pipe planted under this pid, as opening a file would.
 sid=$(first session_id); P="$HONEYTOKEN_STATE_DIR/${sid:-nosession}.pending"
 # HONEYTOKEN_REJECT_DURING_TOOLS (on by default; needs the PreToolUse "*", StopFailure, Interrupt and
 # SessionStart entries of settings.example.json, Claude Code 2.1.335 or later): a prompt sent while a
@@ -99,7 +121,7 @@ sid=$(first session_id); P="$HONEYTOKEN_STATE_DIR/${sid:-nosession}.pending"
 I="$HONEYTOKEN_STATE_DIR/${sid:-nosession}.inflight" EV=$(first hook_event_name)
 case $HONEYTOKEN_REJECT_DURING_TOOLS in ''|0) I= ;; esac
 case $EV in
-  PostToolUse|PostToolBatch) mkdir -p "$P" 2>/dev/null; PEND="$P/$$"; : > "$PEND" || PEND= ;;
+  PostToolUse|PostToolBatch) mkdir -p "$P" 2>/dev/null; PEND="$P/$$"; drop "$PEND"; mkdir "$PEND" || PEND= ;;
   UserPromptSubmit) n=0
     for f in ${I:+"$I"/*}; do
       [ -e "$f" ] || continue
@@ -110,7 +132,7 @@ case $EV in
       busy=
       for f in "$P"/*; do
         [ -e "$f" ] || continue
-        if kill -0 "${f##*/}" 2>/dev/null; then busy=1; else rm -f "$f"; fi
+        if kill -0 "${f##*/}" 2>/dev/null; then busy=1; else drop "$f"; fi
       done
       [ -z "$busy" ] && break
       [ "$n" -ge $(( (LIMIT + 1) * 5 )) ] && halt pending-wait

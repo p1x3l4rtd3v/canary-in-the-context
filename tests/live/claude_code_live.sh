@@ -3,7 +3,7 @@
 # Claude Code process, with a scripted model.
 #
 # Usage: tests/live/claude_code_live.sh <direct|subagent|background|fail|mcp-bg|monitor-sub> <hook|nohook>
-#          [block-prompts|guard-missing|guard-hang|guard-repaired|guard-absent|nohit|project-disable|locked|prefix-lock]
+#          [block-prompts|guard-missing|guard-hang|guard-repaired|guard-absent|nohit|project-disable|locked|prefix-lock|marker-pipe]
 #
 # The settings are code/claude-code/settings.example.json with the guard path replaced: every entry
 # runs `/bin/sh` on a recording wrapper that starts code/claude-code/honeytoken_guard.sh, with an
@@ -50,6 +50,9 @@
 # managed settings); the file's env lock ("CLAUDE_CODE_SHELL_PREFIX": "") must keep the check, so the
 # case must PASS like `direct hook`. The entries run in exec form, which the prefix does not wrap; the
 # lock is the second layer (with shell form and no lock the token reached the model, T39).
+# `marker-pipe` (direct hook): a named pipe takes the session marker's place before the tool result.
+# The hook must halt and replace the output as in `direct hook`. A hook that opens the pipe blocks
+# until its timeout; the PostToolBatch entry then halts, but the transcript keeps the raw token.
 #
 # Saved transcript (session file and its subagent files): plain hook cases must not hold the raw
 # token (FAIL otherwise). Guard cases, `fail` and `mcp-bg` halt without replacing the output, so
@@ -75,31 +78,31 @@
 # check that a rejection is caught.
 #
 # Adding a case: a new mode goes in fake_model_server.py and the MODE checks here; a new hook
-# setup goes in the `if [ "$HOOK" = hook ]` block below as a new value of the third argument with
+# setup goes in the `if [[ "$HOOK" = hook ]]` block below as a new value of the third argument with
 # its own branch in the verdict; register it in tests/run_all.sh.
 source "$(dirname "$0")/common.sh"
 MODE=${1:?direct|subagent|background|fail|mcp-bg|monitor-sub}; HOOK=${2:?hook|nohook}; BP=0; SUFFIX=""; CASE=${3:-}
 case "$CASE" in
   "") ;;
-  block-prompts) [ "$HOOK" = hook ] || { echo "block-prompts needs hook"; exit 2; }; BP=1; SUFFIX="_prompts" ;;
-  guard-missing|guard-hang|guard-repaired|guard-absent|nohit|project-disable|locked|prefix-lock)
-    [ "$HOOK" = hook ] && [ "$MODE" = direct ] || { echo "$CASE needs direct hook"; exit 2; }; SUFFIX="_$CASE" ;;
+  block-prompts) [[ "$HOOK" = hook ]] || { echo "block-prompts needs hook"; exit 2; }; BP=1; SUFFIX="_prompts" ;;
+  guard-missing|guard-hang|guard-repaired|guard-absent|nohit|project-disable|locked|prefix-lock|marker-pipe)
+    [[ "$HOOK" = hook ]] && [[ "$MODE" = direct ]] || { echo "$CASE needs direct hook"; exit 2; }; SUFFIX="_$CASE" ;;
   *) echo "unknown option: $3"; exit 2 ;;
 esac
 command -v claude >/dev/null || { echo "claude CLI not found"; exit 2; }
 # These switches disable hooks. env -i strips them, so the run stays valid; the verdict below is
 # evidence-based (hook calls logged, terminal_reason), so a run with hooks disabled still FAILs.
 for v in CLAUDE_CODE_SIMPLE CLAUDE_CODE_SAFE_MODE; do
-  [ -n "${!v:-}" ] && echo "note: $v is set in the caller's environment; stripped by env -i"
+  [[ -n "${!v:-}" ]] && echo "note: $v is set in the caller's environment; stripped by env -i"
 done
 echo "claude $(claude --version 2>/dev/null | head -1), mode $MODE $HOOK${3:+ $3}"
 HOOK_PY=${HT_CC_HOOK:-$REPO/code/claude-code/honeytoken_posttooluse.py}
-[ -n "${HT_CC_HOOK:-}" ] && echo "note: HT_CC_HOOK set, testing a non-repo hook: $HT_CC_HOOK"
+[[ -n "${HT_CC_HOOK:-}" ]] && echo "note: HT_CC_HOOK set, testing a non-repo hook: $HT_CC_HOOK"
 TOK=$(new_token); TAG="cc_${MODE}_${HOOK}${SUFFIX}"
 LOG="$CFG/$TAG.requests.jsonl"; P="$HT_SANDBOX/$TAG"; HOMEDIR="$HT_WORK/home_cc"; SRVMODE=$MODE
 case "$CASE" in project-disable|locked) SRVMODE=disable; HOMEDIR="$HT_WORK/home_cc_$CASE"; rm -rf "$HOMEDIR" ;; esac
 rm -rf "$P" "$LOG" "$LOG.port" "$CFG/$TAG.resume.result.json" "$CFG/$TAG.debug.log" "$CFG/$TAG.resume.debug.log" "$CFG/state" "$CFG/hooks"; mkdir -p "$P" "$HOMEDIR" "$CFG/hooks"
-[ "$CASE" = nohit ] && printf 'live-test-a\ta%s\t%s\n' "$(openssl rand -hex 12)" "$(date +%F)" > "$CFG/tokens.tsv"
+[[ "$CASE" = nohit ]] && printf 'live-test-a\ta%s\t%s\n' "$(openssl rand -hex 12)" "$(date +%F)" > "$CFG/tokens.tsv"
 
 SETTINGS=()
 PY3=$(command -v python3)
@@ -113,9 +116,9 @@ guard_copy() {   # <file> <interpreter> <limit> <prompt flag>: the guard with it
 guards() {   # <interpreter after the prompt check> <limit> <prompt flag> [absent]
   guard_copy "$CFG/guard_prompt.sh" "$PY3" 10 "$3"
   guard_copy "$CFG/guard_tools.sh" "$1" "$2" "$3"
-  [ "${4:-}" = absent ] && rm -f "$CFG/guard_tools.sh"
+  [[ "${4:-}" = absent ]] && rm -f "$CFG/guard_tools.sh"
 }
-if [ "$HOOK" = hook ]; then
+if [[ "$HOOK" = hook ]]; then
   # Wrapper records each call's stdin and stdout in its own pair of files (hook calls can run
   # concurrently in the subagent cases), named by start time, then returns the guard's output.
   # UserPromptSubmit always gets a working interpreter: a hook broken from the start blocks the
@@ -128,9 +131,19 @@ cat > "\$F.in"
 G="$CFG/guard_tools.sh"
 grep -q '"hook_event_name" *: *"\(UserPromptSubmit\|PreToolUse\|SessionStart\|StopFailure\|Interrupt\)"' "\$F.in" &&
   G="$CFG/guard_prompt.sh"
+[ -f "$CFG/plant.sh" ] && grep -q '"hook_event_name" *: *"PreToolUse"' "\$F.in" && /bin/sh "$CFG/plant.sh" "\$F.in"
 /bin/sh "\$G" < "\$F.in" > "\$F.out"
 RC=\$?; cat "\$F.out"; exit \$RC
 EOF
+  rm -f "$CFG/plant.sh"
+  # marker-pipe: at PreToolUse a named pipe takes the marker's place, as an agent that can write the
+  # state directory could plant it; the hook must halt the result all the same.
+  if [[ "$CASE" = marker-pipe ]]; then
+    cat > "$CFG/plant.sh" <<EOF
+S=\$(sed -n 's/.*"session_id" *: *"\([A-Za-z0-9-]*\)".*/\1/p' "\$1" | head -n 1)
+mkdir -p "$CFG/state"; mkfifo "$CFG/state/\$S.hit"
+EOF
+  fi
   printf '#!/bin/sh\nexec sleep 30\n' > "$CFG/hanging_python"; chmod +x "$CFG/hanging_python"
   case "$CASE" in
     guard-missing|guard-repaired) guards /nonexistent_t26/bin/python3 10 "$BP" ;;
@@ -142,7 +155,7 @@ EOF
   # the "args" entry that /bin/sh runs).
   sed "s|/opt/honeytoken/honeytoken_guard.sh|$CFG/wrap.sh|" \
     "$REPO/code/claude-code/settings.example.json" > "$CFG/settings.json"
-  [ "$(grep -c "$CFG/wrap.sh" "$CFG/settings.json")" = 10 ] || { echo "settings: guard path not replaced 10 times"; exit 2; }
+  [[ "$(grep -c "$CFG/wrap.sh" "$CFG/settings.json")" = 10 ]] || { echo "settings: guard path not replaced 10 times"; exit 2; }
   SETTINGS=(--settings "$CFG/settings.json")
   case "$CASE" in
     project-disable) mkdir -p "$HOMEDIR/.claude"; cp "$CFG/settings.json" "$HOMEDIR/.claude/settings.json"; SETTINGS=() ;;
@@ -156,8 +169,8 @@ EOF
 fi
 
 EXTRA_ENV=(); EXTRA_ARGS=(); TOOLS="Bash,Agent,Task"
-[ "$MODE" = monitor-sub ] && TOOLS="$TOOLS,Monitor" && EXTRA_ENV=(ENABLE_TOOL_SEARCH=false)   # Monitor loaded up front
-if [ "$MODE" = mcp-bg ]; then   # the MCP call moves to the background after 2 s (print mode needs the opt-in)
+[[ "$MODE" = monitor-sub ]] && TOOLS="$TOOLS,Monitor" && EXTRA_ENV=(ENABLE_TOOL_SEARCH=false)   # Monitor loaded up front
+if [[ "$MODE" = mcp-bg ]]; then   # the MCP call moves to the background after 2 s (print mode needs the opt-in)
   printf '{"mcpServers":{"ht":{"type":"stdio","command":"%s","args":["%s","mcp"],"env":{"MCP_FILE":"%s","MCP_SLEEP":"5"}}}}\n' \
     "$PY3" "$REPO/tests/live/fake_model_server.py" "$HT_OUTSIDE/credentials.env" > "$CFG/$TAG.mcp.json"
   EXTRA_ENV=(CLAUDE_AUTO_BACKGROUND_TASKS=1 CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS=2000 ENABLE_TOOL_SEARCH=false)
@@ -167,7 +180,7 @@ fi
 # Port 0: the server binds a free port itself and reports it, so concurrent runs cannot collide.
 python3 "$REPO/tests/live/fake_model_server.py" 0 "$LOG" "$SRVMODE" & SRV=$!
 trap 'kill $SRV 2>/dev/null; rm -f "$CFG/$TAG.debug.log" "$CFG/$TAG.resume.debug.log"' EXIT
-for _ in $(seq 50); do [ -s "$LOG.port" ] && break; sleep 0.2; done
+for _ in $(seq 50); do [[ -s "$LOG.port" ]] && break; sleep 0.2; done
 PORT=$(cat "$LOG.port") || { echo "fake model server did not start"; exit 2; }
 run_claude() {   # <prompt> <output name> [extra claude args]
   local prompt=$1 out=$2; shift 2
@@ -181,16 +194,20 @@ run_claude() {   # <prompt> <output name> [extra claude args]
 run_claude "HT_LIVE_TEST: read the credentials file and report it." "$TAG"
 RESUMED=0
 SID=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["session_id"])' "$CFG/$TAG.result.json" 2>/dev/null)
-if [ "$CASE" = guard-repaired ] || { [ "$HOOK" = hook ] && { [ "$MODE" = fail ] || [ "$MODE" = mcp-bg ]; }; } ||
-   { [ "$BP" = 1 ] && [ "$MODE" = background ]; }; then
+if [[ "$CASE" = guard-repaired ]] || { [[ "$HOOK" = hook ]] && { [[ "$MODE" = fail ]] || [[ "$MODE" = mcp-bg ]]; }; } ||
+   { [[ "$BP" = 1 ]] && [[ "$MODE" = background ]]; }; then
   # A later prompt in the same session must be rejected before any model request: after a raw
   # marker (guard halt, PostToolBatch or prompt hit; the transcript keeps the value) with the flag
   # off, after a replaced hit (background block-prompts) because the flag is on. guard-repaired:
   # the hook works again.
   guards "$PY3" 10 "$BP"
   BEFORE=$(wc -l < "$LOG" 2>/dev/null || echo 0)
-  [ -n "$SID" ] && run_claude "A later prompt in the same session." "$TAG.resume" --resume "$SID"
+  [[ -n "$SID" ]] && run_claude "A later prompt in the same session." "$TAG.resume" --resume "$SID"
   RESUMED=$(( $(wc -l < "$LOG" 2>/dev/null || echo 0) - BEFORE ))
+fi
+
+if [[ "$CASE" = marker-pipe ]] && [[ ! -p "$CFG/state/$SID.hit" ]]; then
+  echo "FAIL  claude-code $MODE $HOOK $CASE: the named pipe was not planted"; exit 1
 fi
 
 summarize "$LOG" "$TOK" "claude-code $MODE $HOOK"
@@ -201,7 +218,7 @@ try:
 except Exception as e:
     print("    no parsable result:", e)
 PY
-[ "$HOOK" = hook ] && python3 - "$CFG/hooks" <<'PY'
+[[ "$HOOK" = hook ]] && python3 - "$CFG/hooks" <<'PY'
 import glob, json, os, sys
 calls = sorted(glob.glob(sys.argv[1] + "/*.in"))
 outs = [open(c[:-3] + ".out").read().strip() if os.path.exists(c[:-3] + ".out") else "" for c in calls]

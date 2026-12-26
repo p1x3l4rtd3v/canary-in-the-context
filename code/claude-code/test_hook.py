@@ -18,7 +18,7 @@ def run(case, token_file=tf.name, state=STATE, flag=None):
         env["HONEYTOKEN_BLOCK_PROMPTS"] = flag
     r = subprocess.run([sys.executable, os.path.join(HERE, "honeytoken_posttooluse.py")],
                        input=case if isinstance(case, str) else json.dumps(case),
-                       capture_output=True, text=True,
+                       capture_output=True, text=True, timeout=20,
                        env={**env, "HONEYTOKEN_FILE": token_file, "HONEYTOKEN_STATE_DIR": state})
     return json.loads(r.stdout) if r.stdout.strip() else None
 
@@ -291,6 +291,36 @@ for name, mode, fn in perm:
     fails += not ok
     print(f"{'PASS' if ok else 'FAIL'}  {name:30s}")
 
+# A marker that is not a regular file (an agent that can write the state directory can plant one)
+# must neither block the hook nor pass: a named pipe, one with a reader attached, a symlink.
+def fifo(path):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    os.mkfifo(path)
+    return path
+def write_failed(out):
+    return (out is not None and out["continue"] is False and T not in json.dumps(out)
+            and "Marker write failed" in out["stopReason"])
+def read_failed(out):
+    return out is not None and "hook-error" in out["stopReason"] and "clean report" not in json.dumps(out)
+hit_path = lambda sid: os.path.join(STATE, sid + ".hit")
+fifo(hit_path("ff1")); fifo(hit_path("ff2"))
+reader = os.open(hit_path("ff2"), os.O_RDONLY | os.O_NONBLOCK)
+target = os.path.join(STATE, "symlink-target")
+open(target, "w").close()
+os.symlink(target, hit_path("ff3"))
+odd = [
+    ("marker is a pipe, hit halts", write_failed(run(tool("ff1", T)))),
+    ("marker is a pipe, clean result halts", read_failed(run(tool("ff1", "clean report")))),
+    ("marker is a pipe, prompt rejected", prompt_block(run(prompt("ff1")), "hook-error")),
+    ("marker is a pipe with a reader, hit halts", write_failed(run(tool("ff2", T)))),
+    ("marker is a symlink, hit halts, target unchanged", write_failed(run(tool("ff3", T))) and os.path.getsize(target) == 0),
+    ("marker is a symlink, clean result halts", read_failed(run(tool("ff3", "clean report")))),
+]
+os.close(reader)
+for name, ok in odd:
+    fails += not ok
+    print(f"{'PASS' if ok else 'FAIL'}  {name:30s}")
+
 # honeytoken_guard.sh, under dash (if installed) and /bin/sh. It passes the hook's output through
 # byte for byte; when the hook cannot run or misbehaves it prints the event's halt itself, leaves
 # the session marker (hook-error, guard-<reason>), and names neither the token nor any path.
@@ -326,10 +356,11 @@ def configured(**values):
     return path
 
 def guard(sh, case, py=sys.executable, hook=HOOK, limit="5", flag=None, token_file=tf.name, env=None, path=None,
-          state=None, reject=None):
+          state=None, reject=None, pre="", edit=None):
     """(exit code, stdout, seconds, processes left). The input is raw UTF-8, as Claude Code writes it.
     The guard runs in its own process group; anything still in it shortly after the guard exits is a
-    leftover (an orphaned hook, sleep or watchdog) and is killed after counting."""
+    leftover (an orphaned hook, sleep or watchdog) and is killed after counting. pre: shell code run
+    first under the guard's own pid; edit: (old, new) replaced in the guard's source."""
     vals = dict(PY=py, HOOK=hook, LIMIT=limit, HONEYTOKEN_FILE=token_file, HONEYTOKEN_STATE_DIR=state or STATE)
     if flag is not None:                          # None: the file's default (0)
         vals["HONEYTOKEN_BLOCK_PROMPTS"] = flag
@@ -337,8 +368,14 @@ def guard(sh, case, py=sys.executable, hook=HOOK, limit="5", flag=None, token_fi
         vals["HONEYTOKEN_REJECT_DURING_TOOLS"] = reject
     if path is not None:
         vals["PATH"] = path
+    path = configured(**vals)
+    if edit:
+        src = open(path).read()
+        assert src.count(edit[0]) == 1, edit[0]
+        with open(path, "w") as f:
+            f.write(src.replace(*edit))
     t0 = time.monotonic()
-    p = subprocess.Popen([sh, configured(**vals)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    p = subprocess.Popen([sh, "-c", pre + '\nexec "$0" "$1"', sh, path], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                          stderr=subprocess.DEVNULL, encoding="utf-8", start_new_session=True,
                          env={**os.environ, **(env or {})})
     try:
@@ -392,7 +429,7 @@ def guard_halt(res, case, reason):
 # is missing, fails or hangs. A halt must stay a halt and must not wait for the logger.
 def bindir(logger):
     d = tempfile.mkdtemp(dir=scripts)
-    for t in ("mktemp", "cat", "sleep", "grep", "head", "sed", "wc", "mkdir", "rm"):
+    for t in ("mktemp", "cat", "sleep", "grep", "head", "sed", "wc", "mkdir", "rm", "rmdir"):
         os.symlink(shutil.which(t, path="/usr/bin:/bin"), os.path.join(d, t))
     if logger is not None:
         with open(os.path.join(d, "logger"), "w") as f:
@@ -464,6 +501,36 @@ for sh in SHELLS:
     for name, ok in gcases:
         fails += not ok
         print(f"{'PASS' if ok else 'FAIL'}  guard ({n}) {name}")
+
+# Named pipes planted in the state directory: the guard still halts, well inside the 15 s timeout of
+# the settings entries, and leaves no process. The pending pipe has the guard's own pid as its name.
+# The last case removes the type check, as if the pipe were swapped in after it: the 1 s limit ends it.
+CHECK = '  [ ! -e "$f" ] || [ -f "$f" ] || return 1\n'
+def quick(res):
+    return res[2] < 4 and not res[3]
+def plain_halt(res):
+    return res[0] == 0 and T not in res[1] and "HONEYTOKEN_READ [hook-error]" in json.loads(res[1] or "{}").get("stopReason", "")
+for sh in SHELLS:
+    n = os.path.basename(sh)
+    f1, f2, f3, f4 = (f"g-ff{i}-{n}" for i in range(1, 5))
+    for sid in (f1, f2, f4):
+        fifo(hit_path(sid))
+    through = guard(sh, tool(f1, "pw " + T))
+    broken = guard(sh, tool(f2, "x"), py="/nonexistent/python3", path=RECLOG)
+    pend_dir = os.path.join(STATE, f3 + ".pending")
+    pend = guard(sh, tool(f3, "pw " + T), pre=f"mkdir -p '{pend_dir}'; mkfifo '{pend_dir}'/$$")
+    swapped = guard(sh, tool(f4, "x"), py="/nonexistent/python3", edit=(CHECK, ""))
+    fcases = [
+        ("marker pipe, hit: the hook's halt passes through", quick(through) and write_failed(json.loads(through[1] or "null"))),
+        ("marker pipe, missing interpreter: halts, write failure alerted", quick(broken) and plain_halt(broken)
+         and alerted(f"MARKER WRITE FAILED label=hook-error session={f2}")),
+        ("pending pipe under the guard's pid: hit halts, pipe removed", quick(pend) and "[billing-k8s]" in pend[1]
+         and T not in pend[1] and not os.listdir(pend_dir)),
+        ("marker pipe swapped in after the check: write limit ends it", quick(swapped) and plain_halt(swapped)),
+    ]
+    for name, ok in fcases:
+        fails += not ok
+        print(f"{'PASS' if ok else 'FAIL'}  guard ({n}) planted {name}")
 
 # Pending files: a prompt check (UserPromptSubmit, sent with send-now) waits for the session's
 # running tool checks, so a tool halt that lands after it is still seen; owner gone: file removed;

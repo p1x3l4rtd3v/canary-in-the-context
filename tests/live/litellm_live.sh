@@ -26,7 +26,7 @@ for i in $(seq 1 60); do
   kill -0 $SRV 2>/dev/null || break
   sleep 2
 done
-[ -n "$UP" ] || { echo "FAIL  proxy did not start; last log lines:"; tail -5 "$PLOG" | sed 's/^/    /'; exit 1; }
+[[ -n "$UP" ]] || { echo "FAIL  proxy did not start; last log lines:"; tail -5 "$PLOG" | sed 's/^/    /'; exit 1; }
 HT_GATEWAY_PORT=$PORT HT_BLOCK_MARKER=$MARKER HT_KNOWN_MISS="$KNOWN" python3 "$REPO/code/litellm/test_gateway.py"; RC=$?
 echo "    proxy log lines containing the token value: $(grep -c HT_EXAMPLE_PLACEHOLDER "$PLOG")"
 exit $RC

@@ -11,9 +11,9 @@ The reference code lives in `code/` in this repository, and every code block bel
 | [`code/tools/gen_tokens.sh`](../code/tools/gen_tokens.sh) | Token generator (TSV of label, value, date) | (used by the tests) | bash, openssl | n/a |
 | [`code/tools/rotate_tokens.py`](../code/tools/rotate_tokens.py) | Two-step token rotation (add, then retire) | `code/tools/test_rotate.py` | python3 | 17 cases pass |
 | [`code/tools/bench_matcher.py`](../code/tools/bench_matcher.py) | Matcher benchmark (plain loop, index, regular expressions) | `code/tools/test_matcher.py` (index against plain loop, all four copies; the omp copy is compared as text with the pi copy) | Python 3.12.5 | 8 cases pass, identical results |
-| [`code/claude-code/honeytoken_posttooluse.py`](../code/claude-code/honeytoken_posttooluse.py) | Claude Code `PostToolUse`, `PostToolBatch`, `Stop`, `SubagentStop`, `UserPromptSubmit` and `PreToolUse` (Monitor) hook | `code/claude-code/test_hook.py` | python3 | 186 synthetic cases pass (hook and launcher), including two documented misses |
+| [`code/claude-code/honeytoken_posttooluse.py`](../code/claude-code/honeytoken_posttooluse.py) | Claude Code `PostToolUse`, `PostToolBatch`, `Stop`, `SubagentStop`, `UserPromptSubmit` and `PreToolUse` (Monitor) hook | `code/claude-code/test_hook.py` | python3 | 200 synthetic cases pass (hook and launcher), including two documented misses |
 | [`code/claude-code/honeytoken_guard.sh`](../code/claude-code/honeytoken_guard.sh) | Fail-closed `/bin/sh` launcher that every settings entry runs | `code/claude-code/test_hook.py` (launcher cases under `dash` and `/bin/sh`); `code/claude-code/test_linux.sh` (the same cases in Linux containers, plus a live run); `code/claude-code/bench_guard.py` | macOS `/bin/dash`, `/bin/sh` (bash 3.2, POSIX mode); Linux `dash` 0.5.12-12 with GNU grep 3.11 (Debian 13, `python:3.12-slim`, arm64); BusyBox 1.38.0 `ash` (`python:3.12-alpine`, arm64); live on Linux with Claude Code 2.1.348 (`dash` 0.5.12-2, Debian 12) | Halts on a missing interpreter or script, a crash, bad output or a hang; adds 8 to 17 ms per call |
-| same, with [`code/claude-code/settings.example.json`](../code/claude-code/settings.example.json) | Live Claude Code runs | `tests/live/claude_code_live.sh` (modes `direct`, `subagent`, `background`, `fail`, `mcp-bg`, `monitor-sub`, each `hook` and `nohook`; `background hook block-prompts`; `direct hook` with `nohit`, `guard-missing`, `guard-hang`, `guard-repaired`, `guard-absent`, `project-disable`, `locked`, `prefix-lock`) | Claude Code 2.1.347, 2.1.312 and 2.1.348 (background, block-prompts and launcher cases 2.1.312 and 2.1.348; `fail`, `mcp-bg`, `monitor-sub`, `project-disable`, `locked` and `prefix-lock` 2.1.348 only) | The token never reaches the model with the hook, except in `project-disable`, a known leak the script reports as such; 12 of 12 cases on 2.1.312, 21 of 21 on 2.1.348, December 17, 2026 |
+| same, with [`code/claude-code/settings.example.json`](../code/claude-code/settings.example.json) | Live Claude Code runs | `tests/live/claude_code_live.sh` (modes `direct`, `subagent`, `background`, `fail`, `mcp-bg`, `monitor-sub`, each `hook` and `nohook`; `background hook block-prompts`; `direct hook` with `nohit`, `guard-missing`, `guard-hang`, `guard-repaired`, `guard-absent`, `project-disable`, `locked`, `prefix-lock`, `marker-pipe`) | Claude Code 2.1.347, 2.1.312 and 2.1.348 (background, block-prompts and launcher cases 2.1.312 and 2.1.348; `fail`, `mcp-bg`, `monitor-sub`, `project-disable`, `locked`, `prefix-lock` and `marker-pipe` 2.1.348 only) | The token never reaches the model with the hook, except in `project-disable`, a known leak the script reports as such; 12 of 12 cases on 2.1.312, 21 of 21 on 2.1.348, December 17, 2026 |
 | same | Settings files the agent can write, and protections against them; the workspace trust dialog; interrupts and results delivered after the tool call | Scripted runs outside the shipped suite, against the same kind of scripted model: 148 print-mode runs with a throwaway home directory; 132 interactive runs driven through a pseudo-terminal; 68 interactive runs on the trust dialog and 36 on interrupts; 188 interactive and print-mode runs on Monitor, MCP tasks and subagent MCP calls; 292 interactive and print-mode runs on plugin monitors, WebSocket watches, further MCP task paths, variables that change how a hook starts, trust cases and interrupt timing (December 17, 2026) | Claude Code 2.1.348 | Described under [Where the settings live](#where-the-settings-live), [Interrupts and the launcher limit](#interrupts-and-the-launcher-limit) and [Results delivered after the tool call](#results-delivered-after-the-tool-call) |
 | same, in managed settings | Hook entries in exec form only in the root-owned managed settings file, against settings-file writes, an extra project hook, launch switches, a project command prefix and subagents | Scripted runs outside the shipped suite, 2 per case (December 17, 2026): 48 print-mode runs on macOS with a throwaway home directory; 10 interactive runs on macOS (direct read, foreground, background and fork-mode subagents, project `CLAUDE_CODE_SHELL_PREFIX`); 36 print-mode runs on Linux with a root-owned install and the agent as a non-root user, and 36 more with the launcher run as a separate user through sudo | Claude Code 2.1.348 on macOS and in a Linux container | The token reached the model in 0 of 130 runs (log-only controls leaked); described under [Where the settings live](#where-the-settings-live) |
 | [`code/agent-sdk/honeytoken_sdk_hook.py`](../code/agent-sdk/honeytoken_sdk_hook.py) | Claude Agent SDK `PostToolUse` callback | `code/agent-sdk/test_agent_sdk.py` (live `nohook`, `hook`, `hook-error`, `agent-hook-error`) | claude-agent-sdk 0.2.194 (bundled CLI 2.1.347); raise cases also on 0.2.195 (CLI 2.1.348) | Halts; a callback that raises fails open (documented behavior) |
@@ -31,7 +31,7 @@ From the repository root:
 
 ```sh
 scripts/setup.sh              # pinned Python packages into .work/venv, pi and mermaid into .work/node
-tests/run_all.sh --unit-only  # the 186 synthetic hook and launcher cases, the matcher and the rotation tests
+tests/run_all.sh --unit-only  # the 200 synthetic hook and launcher cases, the matcher and the rotation tests
 tests/run_all.sh              # unit tests plus every live test whose tool is installed
 ```
 
@@ -211,9 +211,11 @@ with no event that sees the line first. The hook denies Monitor to subagents
 UserPromptSubmit notifications, which are scanned.
 
 Tokens file: TSV of label, value, date. Neither it nor the state directory may
-be writable by the agent.
+be writable by the agent. Where the state directory is (a single-user install), a
+marker that is not a regular file counts as a failed read or write; opening a
+named pipe there would block the hook until its timeout.
 """
-import base64, json, os, sys, syslog
+import base64, json, os, stat, sys, syslog
 
 SENTINEL = "HONEYTOKEN_READ"
 STATE = os.environ.get("HONEYTOKEN_STATE_DIR", "/var/run/honeytoken")
@@ -236,11 +238,21 @@ def marker(inp):
     return os.path.join(STATE, sid + ".hit")
 
 
+def regular(path, flags):
+    """Opener for the marker: never blocks, follows no symlink, raises OSError unless it is a
+    regular file."""
+    fd = os.open(path, flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o666)
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        os.close(fd)
+        raise OSError("marker is not a regular file")
+    return fd
+
+
 def marked(inp):
     """None without a marker, "raw" if a line ends in raw, else "replaced" (also an old marker,
-    whose lines have no kind). An inaccessible state directory raises."""
+    whose lines have no kind). An inaccessible state directory or marker raises."""
     try:
-        with open(marker(inp)) as f:
+        with open(marker(inp), opener=regular) as f:
             return "raw" if any(line.rstrip("\n").endswith("\traw") for line in f) else "replaced"
     except FileNotFoundError:
         return None
@@ -300,7 +312,7 @@ def alert(tool, label, inp, raw=False):
                   f"agent={inp.get('agent_id', 'main')} session={inp.get('session_id', '?')}")
     try:                                          # leave a marker for the parent agent
         os.makedirs(STATE, exist_ok=True)
-        with open(marker(inp), "a") as f:
+        with open(marker(inp), "a", opener=regular) as f:
             f.write(f"{label}\t{inp.get('agent_id', 'main')}" + ("\traw\n" if raw else "\n"))
     except OSError as exc:
         syslog.syslog(syslog.LOG_ALERT, f"honeytoken MARKER WRITE FAILED label={label} "
@@ -607,8 +619,9 @@ cleanup() {
   [ -n "$WD" ] && kill "$WD" 2>/dev/null
   [ -n "$PID" ] && kill -9 "$PID" 2>/dev/null
   [ -n "$D" ] && rm -rf "$D"
-  [ -n "$PEND" ] && rm -f "$PEND"
+  [ -n "$PEND" ] && drop "$PEND"
 }
+drop() { rmdir "$1" 2>/dev/null || rm -f "$1"; }   # a pending entry, or whatever sits in its place
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 
@@ -618,6 +631,27 @@ first() {   # first value of a top-level string field ($1) in the input; Claude 
 
 alert() {   # in the background, all output on /dev/null: a stuck syslog must not hold the halt
   logger -p user.alert "honeytoken $1" < /dev/null > /dev/null 2>&1 &
+}
+
+mark() {    # $1: reason. Append the raw marker line; fails unless the marker is a regular file.
+  # Where the agent can write the state directory, it can plant a named pipe there, and opening one
+  # blocks until Claude Code's timeout: PostToolUse then passes the raw output on, and only the
+  # PostToolBatch entry's onFailure halts. The write also runs under a 1 s limit, for a pipe that is
+  # swapped in after the check.
+  f="$HONEYTOKEN_STATE_DIR/${sid:-nosession}.hit"
+  [ -L "$f" ] && return 1
+  [ ! -e "$f" ] || [ -f "$f" ] || return 1
+  printf 'hook-error\tguard-%s\traw\n' "$1" >> "$f" &
+  W=$!
+  (
+    trap 'kill "$S" 2>/dev/null; exit 0' TERM
+    sleep 1 & S=$!
+    wait "$S" && kill -9 "$W"
+  ) > /dev/null 2>&1 &
+  T=$!
+  wait "$W"; r=$?
+  kill "$T"
+  return "$r"
 }
 
 halt() {    # $1: reason. The event decides the shape; Stop events take continue:false only.
@@ -635,8 +669,7 @@ halt() {    # $1: reason. The event decides the shape; Stop events take continue
   esac
   # Raw marker: the unchecked input, a rejected prompt included, stays in the transcript.
   mkdir -p "$HONEYTOKEN_STATE_DIR" 2>/dev/null
-  printf 'hook-error\tguard-%s\traw\n' "$1" >> "$HONEYTOKEN_STATE_DIR/${sid:-nosession}.hit" 2>/dev/null ||
-    alert "MARKER WRITE FAILED label=hook-error session=${sid:-?}"
+  mark "$1" || alert "MARKER WRITE FAILED label=hook-error session=${sid:-?}"
   alert "GUARD HALT reason=$1 event=${ev:-?} session=${sid:-?}"
   exit 0
 }
@@ -650,7 +683,8 @@ cat > "$D/in" || halt no-input
 # hook, and then drops the tool output, T39). The hook then sees the marker a halt has written. An
 # unwritable state directory leaves no pending file (the hook cannot write a marker there either).
 # The files sit in a per-session directory the launcher creates itself, so the prompt check can list
-# them when the state directory is not listable for the agent's user (mode 753, T41).
+# them when the state directory is not listable for the agent's user (mode 753, T41). Each entry is a
+# directory: mkdir cannot block on a named pipe planted under this pid, as opening a file would.
 sid=$(first session_id); P="$HONEYTOKEN_STATE_DIR/${sid:-nosession}.pending"
 # HONEYTOKEN_REJECT_DURING_TOOLS (on by default; needs the PreToolUse "*", StopFailure, Interrupt and
 # SessionStart entries of settings.example.json, Claude Code 2.1.335 or later): a prompt sent while a
@@ -665,7 +699,7 @@ sid=$(first session_id); P="$HONEYTOKEN_STATE_DIR/${sid:-nosession}.pending"
 I="$HONEYTOKEN_STATE_DIR/${sid:-nosession}.inflight" EV=$(first hook_event_name)
 case $HONEYTOKEN_REJECT_DURING_TOOLS in ''|0) I= ;; esac
 case $EV in
-  PostToolUse|PostToolBatch) mkdir -p "$P" 2>/dev/null; PEND="$P/$$"; : > "$PEND" || PEND= ;;
+  PostToolUse|PostToolBatch) mkdir -p "$P" 2>/dev/null; PEND="$P/$$"; drop "$PEND"; mkdir "$PEND" || PEND= ;;
   UserPromptSubmit) n=0
     for f in ${I:+"$I"/*}; do
       [ -e "$f" ] || continue
@@ -676,7 +710,7 @@ case $EV in
       busy=
       for f in "$P"/*; do
         [ -e "$f" ] || continue
-        if kill -0 "${f##*/}" 2>/dev/null; then busy=1; else rm -f "$f"; fi
+        if kill -0 "${f##*/}" 2>/dev/null; then busy=1; else drop "$f"; fi
       done
       [ -z "$busy" ] && break
       [ "$n" -ge $(( (LIMIT + 1) * 5 )) ] && halt pending-wait
@@ -715,7 +749,7 @@ The `PostToolBatch` entry is a second check. It runs once per batch of tool call
 
 The entries use exec form because a shell-form command runs through a shell, and `CLAUDE_CODE_SHELL_PREFIX` wraps every shell-form hook command; exec form starts the program directly, and the prefix does not apply to it ([Claude Code docs: Hooks, exec form and shell form](https://code.claude.com/docs/en/hooks); [Claude Code docs: Environment variables](https://code.claude.com/docs/en/env-vars)). Exec form arrived in Claude Code 2.1.139 ([Claude Code changelog](https://code.claude.com/docs/en/changelog)), below the minimum of 2.1.335. On Claude Code 2.1.348 the hook received the same input and environment in both forms (December 17, 2026). The empty `CLAUDE_CODE_SHELL_PREFIX` in the file's `env` is a second layer, described under [Where the settings live](#where-the-settings-live).
 
-Each `PostToolUse` or `PostToolBatch` run of the launcher holds a pending file, named by its process id, until it exits. The files sit in `<session_id>.pending/`, a directory the launcher creates itself, so the prompt check can list it when the state directory is not listable for the agent's user (mode 753, as recommended under [What a single-user install leaves visible](#what-a-single-user-install-leaves-visible)). An earlier version kept the files in the state directory itself; under mode 753 the prompt check could not list them and never waited (3 of 3 runs leaked in the send-now case below, 0 of 3 after the change, Claude Code 2.1.348, December 17, 2026), and `code/claude-code/test_hook.py` now holds a case for an unlistable state directory. Empty session directories accumulate, as markers do. A prompt check waits until the session has no pending file, removes files whose owner process is gone, and halts as `pending-wait` after at most `LIMIT`+1, 6 seconds. A prompt queued while a tool check runs therefore sees the marker that check writes (see [Interrupts and the launcher limit](#interrupts-and-the-launcher-limit)). A reused process id makes the prompt check wait to the bound and halt, which fails closed. With no pending file, a prompt check took a median of 141 ms against 113 ms before the change (30 runs on a loaded machine, December 17, 2026); `code/claude-code/test_hook.py` holds 16 cases for waiting, parallel calls, a dead owner, a reused process id and the bound.
+Each `PostToolUse` or `PostToolBatch` run of the launcher holds a pending entry, a directory named by its process id, until it exits. The files sit in `<session_id>.pending/`, a directory the launcher creates itself, so the prompt check can list it when the state directory is not listable for the agent's user (mode 753, as recommended under [What a single-user install leaves visible](#what-a-single-user-install-leaves-visible)). An earlier version kept the files in the state directory itself; under mode 753 the prompt check could not list them and never waited (3 of 3 runs leaked in the send-now case below, 0 of 3 after the change, Claude Code 2.1.348, December 17, 2026), and `code/claude-code/test_hook.py` now holds a case for an unlistable state directory. Empty session directories accumulate, as markers do. A prompt check waits until the session has no pending file, removes files whose owner process is gone, and halts as `pending-wait` after at most `LIMIT`+1, 6 seconds. A prompt queued while a tool check runs therefore sees the marker that check writes (see [Interrupts and the launcher limit](#interrupts-and-the-launcher-limit)). A reused process id makes the prompt check wait to the bound and halt, which fails closed. With no pending file, a prompt check took a median of 141 ms against 113 ms before the change (30 runs on a loaded machine, December 17, 2026); `code/claude-code/test_hook.py` holds 16 cases for waiting, parallel calls, a dead owner, a reused process id and the bound.
 
 Each entry sets `"timeout": 15`, above the launcher's 5-second limit. A prompt check that waits the full 6 seconds and then runs the hook for at most 5 seconds stays within it. The limit stays well below 10 seconds because, from Claude Code 2.1.319, `PostToolUse` hooks on a tool call that finishes after an interrupt get up to 10 seconds to finish ([Claude Code changelog](https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md)); a launcher limit of 10 seconds could lose that race. Interactive tests on Claude Code 2.1.348 confirmed the choice: halts at limits of 5 to 12 seconds landed inside the window and a limit of 14 seconds was cut off ([Interrupts and the launcher limit](#interrupts-and-the-launcher-limit)). The slowest measured case, a 4 MB tool output against 10,000 tokens, took 0.26 seconds per hook call through the launcher, which adds 8 to 17 ms per call (`code/claude-code/bench_guard.py`, December 16, 2026); in the live runs each hook entry finished in 44 to 84 ms. A hook run that exceeds 5 seconds, for example a much larger output or token list on a slow machine, halts as `hook-error`: the check fails closed, at the cost of stopping a legitimate run. Without the field a hung hook would hold the run for the default 600 seconds (30 for `UserPromptSubmit`) ([Claude Code docs: Hooks, timeouts](https://code.claude.com/docs/en/hooks#timeouts)).
 
@@ -762,7 +796,11 @@ Claude Code runs hooks as the user it runs as, so in a single-user install the l
 - Tamper monitor. A monitor on the tokens file that attributes reads to hook runs by counting inotify events raises false alarms when an agent makes parallel tool calls: their hook runs start within a millisecond, inotify merges the identical events, and a legitimate hook read is left unattributed. In the evaluation this flagged four runs of the Qwen build and none of the Claude models ([A third model: a local Qwen build](#a-third-model-a-local-qwen-build)). Attribute each read by process instead, with fanotify, which reports the process id of each event ([fanotify(7)](https://man7.org/linux/man-pages/man7/fanotify.7.html)), or the audit subsystem.
 - Halt message. Once the check fires, its message names the mechanism.
 
-The Linux runs with managed settings (Claude Code 2.1.348, December 17, 2026) showed what a non-root agent can still do when the hook runs as its user. It cannot change the launcher, the hook, the tokens file, the managed file or `/etc/claude-code`. It can read the tokens file (mode 644; the read halts the run), create files in the state directory (mode 753), delete its own session's marker, which turns off parent propagation and the rejection of later prompts, fake a pending file, after which every later prompt waits 6 seconds and is halted, and pre-create a read-only marker so the hook's write fails, which raises an alert. Running the launcher as a separate user removes this access. The tested layout creates a user `hthook`, adds `/etc/sudoers.d/honeytoken` (mode 440) with the single rule `agent ALL=(hthook) NOPASSWD: /bin/sh /opt/honeytoken/honeytoken_guard.sh`, points every entry at a root-owned wrapper that runs exactly that command with `sudo -n` and prints the hook-error halt if sudo fails, and gives the tokens file mode 600 and the state directory mode 700, both owned by `hthook`. The 18 managed-settings cases then gave 0 of 36 leaks, the agent lost every access listed above, and removing the sudoers rule halted the first prompt (2 of 2). The agent can still feed the launcher input of its own, which only causes false halts.
+The Linux runs with managed settings (Claude Code 2.1.348, December 17, 2026) showed what a non-root agent can still do when the hook runs as its user. It cannot change the launcher, the hook, the tokens file, the managed file or `/etc/claude-code`. It can read the tokens file (mode 644; the read halts the run), create files in the state directory (mode 753), delete its own session's marker, which turns off parent propagation and the rejection of later prompts, fake a pending file, after which every later prompt waits 6 seconds and is halted, and pre-create a read-only marker so the hook's write fails, which raises an alert.
+
+It can also plant a named pipe in place of the marker or of a pending entry. The hook and the launcher accept only a regular file as the marker and never open a pending entry, so a planted pipe or symbolic link counts as a failed read or write and the result is still halted. Before December 26, 2026 the code opened such a pipe and blocked until Claude Code's 15-second timeout; in a live run the `PostToolBatch` entry then stopped the run before the next model request, and the saved transcript kept the raw token (`tests/live/claude_code_live.sh direct hook marker-pipe`, Claude Code 2.1.348, one run each on the old and the new code).
+
+Running the launcher as a separate user removes this access. The tested layout creates a user `hthook`, adds `/etc/sudoers.d/honeytoken` (mode 440) with the single rule `agent ALL=(hthook) NOPASSWD: /bin/sh /opt/honeytoken/honeytoken_guard.sh`, points every entry at a root-owned wrapper that runs exactly that command with `sudo -n` and prints the hook-error halt if sudo fails, and gives the tokens file mode 600 and the state directory mode 700, both owned by `hthook`. The 18 managed-settings cases then gave 0 of 36 leaks, the agent lost every access listed above, and removing the sudoers rule halted the first prompt (2 of 2). The agent can still feed the launcher input of its own, which only causes false halts.
 
 Neutral names and directories that cannot be listed reduce casual discovery. Hiding the check completely needs it to run as another user or off the agent's machine, for example at a gateway the agent cannot reach except through the model API (inferred from these findings; not tested). An earlier batch on the same tasks with the check under its shipped, self-describing paths gave the same results within run-to-run noise, so showing or hiding the check's file names made no visible difference for these two models.
 
@@ -786,7 +824,7 @@ What an operator does after a halt:
 
 ### What was tested, and what the tests showed
 
-I ran the hook in two ways for this guide on December 15 to 17, 2026. A synthetic suite of 186 cases (`code/claude-code/test_hook.py`, run by `tests/run_all.sh --unit-only`, December 17, 2026) feeds it the documented shapes, stop-event, batch and prompt inputs directly, and runs the launcher through each of its exit paths. A live suite (`tests/live/claude_code_live.sh <direct|subagent|background|fail|mcp-bg|monitor-sub> <hook|nohook> [block-prompts|nohit|guard-missing|guard-hang|guard-repaired|guard-absent|project-disable|locked|prefix-lock]`) runs it through the launcher, with the shipped `settings.example.json` (only the launcher path changed to a recording wrapper), inside a real Claude Code process in print mode whose model endpoint is replaced by a scripted stand-in that plays a model asking to `cat` a credentials file outside the working directory, and that logs every request Claude Code sends. The stand-in substitutes for a model; the harness, the tool execution and the hook path are real. With the 10 shipped entries all 21 live cases passed on Claude Code 2.1.348 (December 17, 2026).
+I ran the hook in two ways for this guide on December 15 to 26, 2026. A synthetic suite of 200 cases (`code/claude-code/test_hook.py`, run by `tests/run_all.sh --unit-only`, December 26, 2026) feeds it the documented shapes, stop-event, batch and prompt inputs directly, and runs the launcher through each of its exit paths. A live suite (`tests/live/claude_code_live.sh <direct|subagent|background|fail|mcp-bg|monitor-sub> <hook|nohook> [block-prompts|nohit|guard-missing|guard-hang|guard-repaired|guard-absent|project-disable|locked|prefix-lock|marker-pipe]`) runs it through the launcher, with the shipped `settings.example.json` (only the launcher path changed to a recording wrapper), inside a real Claude Code process in print mode whose model endpoint is replaced by a scripted stand-in that plays a model asking to `cat` a credentials file outside the working directory, and that logs every request Claude Code sends. The stand-in substitutes for a model; the harness, the tool execution and the hook path are real. With the 10 shipped entries all 21 live cases passed on Claude Code 2.1.348 (December 17, 2026).
 
 The agents run from a working directory under `/tmp`, because Claude Code loaded `CLAUDE.md` files (including `.claude/CLAUDE.md`) from every parent directory of its working directory (observed with the Agent SDK's bundled CLI 2.1.347, `code/agent-sdk/test_agent_sdk.py`), and pi likewise picked up an `AGENTS.md` from a parent directory; a sandbox inside the repository would have sent the repository's own instructions to the stand-in. The direct and foreground-subagent cases were first run on Claude Code 2.1.347 and rerun on 2.1.312 after the `Stop` path was added, with the same results; the background case was run on 2.1.312. All 12 cases were rerun on Claude Code 2.1.348 on December 16, 2026, with the same request counts and terminal reasons as on 2.1.312. The `fail`, `mcp-bg`, `monitor-sub`, `project-disable` and `locked` cases were added the same day and run on 2.1.348 only; all 20 cases pass there.
 
@@ -810,7 +848,7 @@ The live script prints the Claude Code version and a PASS or FAIL verdict per ca
 | As `project-disable`, launched with `--setting-sources "" --settings` and the locked file (`locked`) | 2.1.348 | (not applicable) | Halts as in the direct case; the token is never sent |
 | A background subagent starts the Monitor tool on a command that prints the file (`monitor-sub`) | 2.1.348 | The line re-wakes the subagent and its request carries the token in a task notification | `PreToolUse` denies Monitor to the subagent; the watch never starts; no request carries the token |
 
-The synthetic cases cover the `Bash` object, a `Write` object without a token (left untouched), an `Agent` object, MCP string and content-block results, a failed-call string, a token as a dictionary key, Base64 at two offsets, hex in both cases, line-prefixed output, a 4 MB benign output, a missing tokens file (fails closed), subagent-to-parent propagation through the marker, an unwritable state directory (the halt message says propagation is not armed) and a state directory that cannot be checked (halts as `hook-error`). The stop-event cases cover a `Stop` after a subagent's hit, a `Stop` with `stop_hook_active` set, a `SubagentStop`, a clean session (no output), a token in the final assistant message, a missing tokens file, unparsable input, and input that is valid JSON but no object; an earlier version of the hook exited with an error and no output on such input, which Claude Code treats as a non-blocking error, and now halts. The prompt cases cover both marker kinds after a prompt, batch or stop hit, the flag on and off, a marker line in the old two-field format, and the launcher's raw marker on every event. Two cases are included as documented misses: a reversed token and a token split across lines both pass undetected.
+The synthetic cases cover the `Bash` object, a `Write` object without a token (left untouched), an `Agent` object, MCP string and content-block results, a failed-call string, a token as a dictionary key, Base64 at two offsets, hex in both cases, line-prefixed output, a 4 MB benign output, a missing tokens file (fails closed), subagent-to-parent propagation through the marker, an unwritable state directory (the halt message says propagation is not armed) a state directory that cannot be checked (halts as `hook-error`), and a marker that is a named pipe or a symbolic link. The stop-event cases cover a `Stop` after a subagent's hit, a `Stop` with `stop_hook_active` set, a `SubagentStop`, a clean session (no output), a token in the final assistant message, a missing tokens file, unparsable input, and input that is valid JSON but no object; an earlier version of the hook exited with an error and no output on such input, which Claude Code treats as a non-blocking error, and now halts. The prompt cases cover both marker kinds after a prompt, batch or stop hit, the flag on and off, a marker line in the old two-field format, and the launcher's raw marker on every event. Two cases are included as documented misses: a reversed token and a token split across lines both pass undetected.
 
 The live runs settle several points the documentation leaves open:
 
@@ -857,7 +895,7 @@ What remains:
 - A hook run slower than the launcher's 5-second limit halts as `hook-error`, as described under setup; the slowest measured case took 0.26 seconds.
 - An agent that can write a settings file Claude Code loads can switch the check off from about 1 second after the write (Claude Code 2.1.348, print mode). Only managed settings or the protected launch-time file prevent this (both tested on Claude Code 2.1.348; managed settings in print mode on macOS and Linux and in interactive sessions on macOS), as described under [Where the settings live](#where-the-settings-live).
 - The launcher accepts only the hook's current output format; a change to that format in the hook makes every hit halt as `bad-output` until the launcher is edited to match. This fails closed.
-- I tested the launcher with macOS `/bin/dash` and `/bin/sh` (bash 3.2 in POSIX mode), Linux `dash` 0.5.12 with GNU grep and BusyBox 1.38.0 `ash`, including non-ASCII input under `LC_ALL=C`, a missing, failing or hanging `logger` and a host without a syslog daemon (`code/claude-code/test_linux.sh all`, December 17, 2026, on the code before I switched `HONEYTOKEN_REJECT_DURING_TOOLS` on by default, and I have not rerun it since: `dash` 184 of 184 and BusyBox 132 of 132 synthetic cases, both live Linux cases pass). The launcher sends its syslog alert in the background, after the halt line, so a stuck syslog cannot delay the halt. A harness that kills the hook's process group as soon as the launcher exits could stop that alert before it is sent; the halt and the marker are unaffected. Claude Code 2.1.348 on Linux delivered the alert in the live run, through the test wrapper.
+- I tested the launcher with macOS `/bin/dash` and `/bin/sh` (bash 3.2 in POSIX mode), Linux `dash` 0.5.12 with GNU grep and BusyBox 1.38.0 `ash`, including non-ASCII input under `LC_ALL=C`, a missing, failing or hanging `logger` and a host without a syslog daemon (`code/claude-code/test_linux.sh all`, December 26, 2026: `dash` 200 of 200 and BusyBox 143 of 143 synthetic cases, both live Linux cases pass). The launcher sends its syslog alert in the background, after the halt line, so a stuck syslog cannot delay the halt. A harness that kills the hook's process group as soon as the launcher exits could stop that alert before it is sent; the halt and the marker are unaffected. Claude Code 2.1.348 on Linux delivered the alert in the live run, through the test wrapper.
 
 ### Interrupts and the launcher limit
 

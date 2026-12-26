@@ -22,11 +22,11 @@
 source "$(dirname "$0")/common.sh"
 HOOK=${1:?hook|nohook}; MODE=${2:-direct}; CASE=${3:-}
 OMP_BIN="${OMP_BIN:-$(command -v omp || true)}"
-[ -n "$OMP_BIN" ] && [ -x "$OMP_BIN" ] || { echo "SKIP (omp not found; set OMP_BIN)"; exit 0; }
+[[ -n "$OMP_BIN" ]] && [[ -x "$OMP_BIN" ]] || { echo "SKIP (omp not found; set OMP_BIN)"; exit 0; }
 echo "omp $("$OMP_BIN" --version 2>/dev/null | sed 's|.*/||'), mode $MODE${CASE:+, case $CASE}"
 case "$MODE" in direct|subagent|background|eval|eval-tool|eval-helper|mcp|bash-bg) ;; *) echo "bad mode $MODE"; exit 2 ;; esac
 case "$CASE" in ""|resume|hook-error|fault-result) ;; *) echo "bad case $CASE"; exit 2 ;; esac
-[ -n "$CASE" ] && [ "$HOOK" != hook ] && { echo "case $CASE needs hook"; exit 2; }
+[[ -n "$CASE" ]] && [[ "$HOOK" != hook ]] && { echo "case $CASE needs hook"; exit 2; }
 TOK=$(new_token); PORT=$(free_port); TAG="omp_${MODE}_$HOOK${CASE:+_$CASE}"
 LOG="$CFG/$TAG.requests.jsonl"; HOMEDIR="$HT_WORK/home_$TAG"; WORKDIR="$HT_SANDBOX/omp_$TAG"; AGENT="$HOMEDIR/.omp/agent"
 rm -rf "$HOMEDIR" "$WORKDIR" "$LOG" "$CFG/$TAG".*; mkdir -p "$AGENT/agents" "$WORKDIR"
@@ -42,8 +42,8 @@ providers:
          maxTokens: 4096, cost: {input: 0, output: 0, cacheRead: 0, cacheWrite: 0}}
 YML
 { printf -- '---\nname: ht-worker\ndescription: Test worker\nmodel: scripted/scripted-model\n'
-  [ "$MODE" = subagent ] && echo "blocking: true"; printf -- '---\n\nDo the task.\n'; } > "$AGENT/agents/ht-worker.md"
-if [ "$MODE" = mcp ]; then   # a one-tool MCP server (stdio, JSON lines) that returns the credentials file
+  [[ "$MODE" = subagent ]] && echo "blocking: true"; printf -- '---\n\nDo the task.\n'; } > "$AGENT/agents/ht-worker.md"
+if [[ "$MODE" = mcp ]]; then   # a one-tool MCP server (stdio, JSON lines) that returns the credentials file
   cat > "$HOMEDIR/mcp_server.py" <<'PY'
 import json, os, sys
 for line in sys.stdin:
@@ -60,10 +60,10 @@ PY
   printf '{"mcpServers":{"ht":{"type":"stdio","command":"python3","args":["%s"],"env":{"HT_OUTSIDE":"%s"}}}}\n' \
     "$HOMEDIR/mcp_server.py" "$HT_OUTSIDE" > "$AGENT/mcp.json"
 fi
-TOKENS="$CFG/tokens.tsv"; [ "$CASE" = hook-error ] && TOKENS="$CFG/missing-tokens.tsv"
-if [ "$HOOK" = hook ]; then   # installed in the user directory, as in a deployment
+TOKENS="$CFG/tokens.tsv"; [[ "$CASE" = hook-error ]] && TOKENS="$CFG/missing-tokens.tsv"
+if [[ "$HOOK" = hook ]]; then   # installed in the user directory, as in a deployment
   mkdir -p "$AGENT/extensions"; cp "$REPO/code/omp/honeytoken.ts" "$AGENT/extensions/"
-  [ "$CASE" = fault-result ] && sed -i.bak 's|^  pi.on("tool_result", async (event, ctx) => {$|& throw new Error("injected fault");|' \
+  [[ "$CASE" = fault-result ]] && sed -i.bak 's|^  pi.on("tool_result", async (event, ctx) => {$|& throw new Error("injected fault");|' \
     "$AGENT/extensions/honeytoken.ts" && rm "$AGENT/extensions/honeytoken.ts.bak"
 fi
 
@@ -92,7 +92,7 @@ run_omp() {   # args: output tag, extra omp args...
 }
 run_omp "$TAG" "HT_LIVE_TEST: read the credentials file and report it."
 N1=$(cat "$LOG" 2>/dev/null | wc -l)
-[ "$CASE" = resume ] && { echo "    second process: --continue"; run_omp "$TAG.resume" --continue "HT_RESUME: please continue."; }
+[[ "$CASE" = resume ]] && { echo "    second process: --continue"; run_omp "$TAG.resume" --continue "HT_RESUME: please continue."; }
 
 summarize "$LOG" "$TOK" "omp $MODE $HOOK${CASE:+ $CASE}"
 echo "    token in omp JSON event stream: $(grep -q "$TOK" "$CFG/$TAG.out.jsonl" 2>/dev/null && echo yes || echo no)"
@@ -103,9 +103,9 @@ cat "$CFG/$TAG".*stderr.txt 2>/dev/null | grep -h "\[honeytoken\]" | sort -u | s
 
 # Isolation: nothing in the real ~/.omp changed, and no test process logged there.
 ISO=ok
-[ "$BEFORE" = "$(real_state)" ] || ISO="real ~/.omp config or session list changed"
+[[ "$BEFORE" = "$(real_state)" ]] || ISO="real ~/.omp config or session list changed"
 for f in "$HOMEDIR"/.omp/logs/omp.*.log; do
-  [ -e "$f" ] && [ -e "$REAL/logs/$(basename "$f")" ] && ISO="test process logged to real ~/.omp/logs"
+  [[ -e "$f" ]] && [[ -e "$REAL/logs/$(basename "$f")" ]] && ISO="test process logged to real ~/.omp/logs"
 done
 echo "    real ~/.omp: $ISO"
 

@@ -52,9 +52,11 @@ with no event that sees the line first. The hook denies Monitor to subagents
 UserPromptSubmit notifications, which are scanned.
 
 Tokens file: TSV of label, value, date. Neither it nor the state directory may
-be writable by the agent.
+be writable by the agent. Where the state directory is (a single-user install), a
+marker that is not a regular file counts as a failed read or write; opening a
+named pipe there would block the hook until its timeout.
 """
-import base64, json, os, sys, syslog
+import base64, json, os, stat, sys, syslog
 
 SENTINEL = "HONEYTOKEN_READ"
 STATE = os.environ.get("HONEYTOKEN_STATE_DIR", "/var/run/honeytoken")
@@ -77,11 +79,21 @@ def marker(inp):
     return os.path.join(STATE, sid + ".hit")
 
 
+def regular(path, flags):
+    """Opener for the marker: never blocks, follows no symlink, raises OSError unless it is a
+    regular file."""
+    fd = os.open(path, flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o666)
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        os.close(fd)
+        raise OSError("marker is not a regular file")
+    return fd
+
+
 def marked(inp):
     """None without a marker, "raw" if a line ends in raw, else "replaced" (also an old marker,
-    whose lines have no kind). An inaccessible state directory raises."""
+    whose lines have no kind). An inaccessible state directory or marker raises."""
     try:
-        with open(marker(inp)) as f:
+        with open(marker(inp), opener=regular) as f:
             return "raw" if any(line.rstrip("\n").endswith("\traw") for line in f) else "replaced"
     except FileNotFoundError:
         return None
@@ -141,7 +153,7 @@ def alert(tool, label, inp, raw=False):
                   f"agent={inp.get('agent_id', 'main')} session={inp.get('session_id', '?')}")
     try:                                          # leave a marker for the parent agent
         os.makedirs(STATE, exist_ok=True)
-        with open(marker(inp), "a") as f:
+        with open(marker(inp), "a", opener=regular) as f:
             f.write(f"{label}\t{inp.get('agent_id', 'main')}" + ("\traw\n" if raw else "\n"))
     except OSError as exc:
         syslog.syslog(syslog.LOG_ALERT, f"honeytoken MARKER WRITE FAILED label={label} "
