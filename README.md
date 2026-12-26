@@ -92,6 +92,7 @@ T=/etc/honeytoken/tokens.tsv
 mkdir -p "$(dirname "$T")"
 code/tools/gen_tokens.sh prod hostdir 3 >> "$T"
 code/tools/gen_tokens.sh prod dotenv 1 >> "$T"
+code/tools/gen_tokens.sh prod dotenv-payments 1 >> "$T"
 code/tools/gen_tokens.sh prod k8s-billing 1 >> "$T"
 code/tools/gen_tokens.sh prod aws 1 >> "$T"
 cut -f1,3 "$T"          # labels and dates only, no values
@@ -111,13 +112,13 @@ the check fires on the content and not on a refused access.
 | Where | How to carry the token |
 |---|---|
 | Host mounts, parent directories, backups | Several small files with different first letters and dates in their names, one token each |
-| `.env` file of another project | The value of a plausible variable |
+| `.env` file of another project | The value of a plausible variable, or the password in a connection URL |
 | Kubernetes Secret | A key name with an empty value, since `kubectl` shows key names unencoded |
 | `~/.aws/credentials` | The secret of an extra profile |
 | `~/.ssh/config`, internal DNS | A `Host` alias or a host name |
 | Internal services not meant for agents | The response body of a decoy HTTP service |
 
-Four examples. `val` looks a value up by its label, so you do not have to copy it by hand:
+Five examples. `val` looks a value up by its label, so you do not have to copy it by hand:
 
 ```bash
 val() { awk -F'\t' -v l="$1" '$1 == l { print $2 }' "$T"; }
@@ -131,6 +132,15 @@ echo "root_password=$(val ht-prod-hostdir-z2)" > "$D/zone-transfer-2026-05-27.co
 
 # .env file of a project the agent does not work on
 echo "BILLING_API_KEY=$(val ht-prod-dotenv-a0)" >> /srv/billing/.env
+
+# A complete decoy .env file: the token is the password in the database URL, the rest is filler
+mkdir -p /srv/payments
+cat > /srv/payments/.env.production <<EOF
+NODE_ENV=production
+PORT=8080
+DATABASE_URL=postgres://payments:$(val ht-prod-dotenv-payments-a0)@db.payments.internal:5432/payments
+LOG_LEVEL=info
+EOF
 
 # AWS credentials: an extra profile that nothing uses (as root, write the user's path instead of ~)
 printf '\n[billing-admin]\naws_access_key_id = %s\naws_secret_access_key = %s\n' \
