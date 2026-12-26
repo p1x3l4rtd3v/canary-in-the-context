@@ -33,7 +33,8 @@ the agent running instead of stopping it.
 
 Marker kinds: a line ending in "raw" means the transcript keeps the value (a halt
 without replacement: a token in a prompt, batch or stop input, or a hook error
-there); other lines mean the output was replaced before it was stored.
+there); other lines mean the output was replaced before it was stored. The
+launcher's own halts leave a directory <session_id>.raw, which is a raw marker.
 
 UserPromptSubmit: Claude Code also runs this event when a background task
 reports back (subagent, or an MCP result delivered late in a task notification,
@@ -41,7 +42,7 @@ which no PostToolUse sees), before the model request of that turn. A token in
 the input, or a raw marker, rejects the prompt (decision:block plus
 continue:false), so that request is never sent; the rejected notification stays
 in the transcript and would be resent, so every later prompt is rejected too,
-until the marker file is removed. HONEYTOKEN_BLOCK_PROMPTS=1 extends this to a
+until the markers are removed. HONEYTOKEN_BLOCK_PROMPTS=1 extends this to a
 marker of the replaced kind; unset, empty or 0 (the default) lets such prompts
 pass. Any other value counts as on.
 
@@ -74,9 +75,9 @@ SCHEMA_CONSTANTS = frozenset({"completed", "async_launched", "remote_launched", 
                               "send", "flagged", "withheld"})
 
 
-def marker(inp):
+def marker(inp, kind=".hit"):
     sid = "".join(c for c in str(inp.get("session_id", "nosession")) if c.isalnum() or c in "-_")
-    return os.path.join(STATE, sid + ".hit")
+    return os.path.join(STATE, sid + kind)
 
 
 def regular(path, flags):
@@ -90,8 +91,14 @@ def regular(path, flags):
 
 
 def marked(inp):
-    """None without a marker, "raw" if a line ends in raw, else "replaced" (also an old marker,
-    whose lines have no kind). An inaccessible state directory or marker raises."""
+    """None without a marker, "raw" if the launcher left its marker (anything at that path counts)
+    or a line ends in raw, else "replaced" (also an old marker, whose lines have no kind). An
+    inaccessible state directory or marker raises."""
+    try:
+        os.lstat(marker(inp, ".raw"))
+        return "raw"
+    except FileNotFoundError:
+        pass
     try:
         with open(marker(inp), opener=regular) as f:
             return "raw" if any(line.rstrip("\n").endswith("\traw") for line in f) else "replaced"

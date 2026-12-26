@@ -359,15 +359,10 @@ elif case == "guard-absent":
     if any("tokens.tsv" in t for t in held): why.append("the tokens-file path is in the transcript")
 elif case.startswith("guard-"):
     calls = outs_of(sorted(glob.glob(hooks + "/*.in")))
-    want = "timeout" if case == "guard-hang" else "exit-127"
-    try:
-        mark = open(marker).read()
-    except OSError:
-        mark = ""
     if leaked: why.append("token reached the model")
     if not any(i.get("hook_event_name") == "PostToolUse" and "HONEYTOKEN_READ [hook-error]" in o
                for i, o in calls): why.append("no guard halt on PostToolUse logged")
-    if f"hook-error\tguard-{want}\traw" not in mark: why.append(f"no raw guard-{want} marker for the session")
+    if not os.path.isdir(marker[:-len(".hit")] + ".raw"): why.append("no raw marker of the launcher for the session")
     if reason != "hook_stopped": why.append(f"terminal_reason {reason!r}, expected 'hook_stopped'")
     if len(reqs) - int(resumed) != 1: why.append(f"{len(reqs) - int(resumed)} model requests in the run, expected 1")
     if case == "guard-repaired":
